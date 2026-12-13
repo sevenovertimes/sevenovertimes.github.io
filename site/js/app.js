@@ -1,0 +1,1549 @@
+/* Seven Overtimes — Modern Static Analytics App (2008–Present) */
+(function () {
+  "use strict";
+
+  const POWER_CONFS = new Set(["ACC", "Big XII", "Big East", "Big Ten", "SEC", "Pac-12"]);
+
+  const state = {
+    manifest: null,
+    daily: null,
+    seasonCache: new Map(), // season -> full season JSON
+    modelCache: {},         // wp_no_group, wp_matchup_group, prediction_model
+    currentSeason: null,
+    charts: [],             // active Chart.js instances to clean up on navigation
+    rankFilter: { search: "", conf: "", pill: "all", sortKey: "rank", sortDir: "asc" },
+    statsFilter: { search: "", conf: "", sortKey: "off_eff", sortDir: "desc" },
+    playerFilter: { search: "", conf: "", sortKey: "rank", sortDir: "asc" },
+    confSort: { sortKey: "rank", sortDir: "asc" },
+    toolTab: "simulator",
+  };
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const esc = (s) =>
+    String(s != null ? s : "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const fmtPct = (v, digits = 1) => (v == null || isNaN(v) ? "—" : (v * 100).toFixed(digits) + "%");
+  const fmtDec = (v, digits = 3) => (v == null || isNaN(v) ? "—" : Number(v).toFixed(digits));
+  const fmtSigned = (v, digits = 2) => {
+    if (v == null || isNaN(v)) return "—";
+    const n = Number(v);
+    return (n > 0 ? "+" : "") + n.toFixed(digits);
+  };
+  const fmtDateShort = (iso) => {
+    if (!iso) return "";
+    const parts = iso.split("-");
+    return parts.length === 3 ? `${Number(parts[1])}/${Number(parts[2])}/${parts[0].slice(2)}` : iso;
+  };
+  const fmtUpdated = (iso) => {
+    if (!iso) return "Updated recently";
+    try {
+      const d = new Date(iso);
+      return "Updated " + d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    } catch {
+      return "Updated " + iso.slice(0, 10);
+    }
+  };
+
+  function destroyCharts() {
+    while (state.charts.length) {
+      try { state.charts.pop().destroy(); } catch {}
+    }
+  }
+
+  async function fetchJson(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+    return res.json();
+  }
+
+  async function getSeason(season) {
+    const s = Number(season);
+    if (state.seasonCache.has(s)) return state.seasonCache.get(s);
+    const data = await fetchJson(`data/seasons/${s}.json`);
+    state.seasonCache.set(s, data);
+    return data;
+  }
+
+  async function getModel(name) {
+    if (state.modelCache[name]) return state.modelCache[name];
+    const data = await fetchJson(`data/model/${name}.json`);
+    state.modelCache[name] = data;
+    return data;
+  }
+
+  function teamLink(teamName, teamId, season, logo) {
+    const img = logo ? `<img class="team-logo" src="${esc(logo)}" alt="" loading="lazy" onerror="this.style.display='none'">` : "";
+    const idParam = teamId || encodeURIComponent(teamName);
+    return `<a class="team-cell" href="#team/${season}/${idParam}">${img}<span>${esc(teamName)}</span></a>`;
+  }
+
+  function confLink(confName, season) {
+    return `<a href="#conference/${season}/${encodeURIComponent(confName)}">${esc(confName)}</a>`;
+  }
+
+  function luckBadge(v) {
+    if (v == null || isNaN(v)) return "—";
+    const cls = v >= 0.75 ? "badge-pos" : v <= -0.75 ? "badge-neg" : "badge-neu";
+    return `<span class="badge ${cls}">${fmtSigned(v, 2)}</span>`;
+  }
+
+  function wpBar(wp) {
+    if (wp == null || isNaN(wp)) return "—";
+    const pct = Math.max(0, Math.min(100, wp * 100));
+    return `<div class="wp-bar-wrap">
+      <div class="wp-bar"><div class="wp-bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+      <span>${pct.toFixed(1)}%</span>
+    </div>`;
+  }
+
+  function sortItems(items, key, dir) {
+    const mult = dir === "asc" ? 1 : -1;
+    return [...items].sort((a, b) => {
+      const va = a[key];
+      const vb = b[key];
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      if (typeof va === "string" && typeof vb === "string") return mult * va.localeCompare(vb);
+      return mult * (Number(va) - Number(vb));
+    });
+  }
+
+  function setActiveNav(route) {
+    document.querySelectorAll("#main-nav .nav-link").forEach((el) => {
+      const r = el.dataset.route;
+      el.classList.toggle("active", r === route || (route === "team" && r === "rankings") || (route === "conference" && r === "conferences") || (route === "game" && r === "today"));
+    });
+  }
+
+  // ==================== VIEWS ====================
+
+  async function renderRankings() {
+    setActiveNav("rankings");
+    const app = $("#app");
+    const season = state.currentSeason;
+    const data = await getSeason(season);
+    const teams = data.teams || [];
+
+    const top1 = teams[0];
+    const bestSos = [...teams].sort((a, b) => a.sos_rank - b.sos_rank)[0];
+    const luckiest = [...teams].sort((a, b) => b.luck - a.luck)[0];
+    const unluckiest = [...teams].sort((a, b) => a.luck - b.luck)[0];
+    const confs = [...new Set(teams.map((t) => t.conf).filter(Boolean))].sort();
+
+    app.innerHTML = `
+      <div class="kpi-grid">
+        <div class="card kpi-card">
+          <div class="kpi-label">#1 Overall (${season - 1}-${String(season).slice(-2)})</div>
+          <div class="kpi-value">${top1 ? esc(top1.team) : "—"}</div>
+          <div class="kpi-sub">${top1 ? `Rating ${fmtDec(top1.rating, 4)} · (${top1.w}-${top1.l})` : ""}</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Toughest Schedule (#1 SOS)</div>
+          <div class="kpi-value">${bestSos ? esc(bestSos.team) : "—"}</div>
+          <div class="kpi-sub">${bestSos ? `SOS ${fmtDec(bestSos.sos, 4)} · Rank #${bestSos.rank}` : ""}</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Luckiest Team</div>
+          <div class="kpi-value">${luckiest ? esc(luckiest.team) : "—"}</div>
+          <div class="kpi-sub">${luckiest ? `${fmtSigned(luckiest.luck, 2)} wins vs Cume WP` : ""}</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Unluckiest Team</div>
+          <div class="kpi-value">${unluckiest ? esc(unluckiest.team) : "—"}</div>
+          <div class="kpi-sub">${unluckiest ? `${fmtSigned(unluckiest.luck, 2)} wins vs Cume WP` : ""}</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Season Coverage</div>
+          <div class="kpi-value">${(data.game_count || 0).toLocaleString()}</div>
+          <div class="kpi-sub">${teams.length} D1 teams · ${data.sos_weight ? `SOS Wt ${(data.sos_weight * 100).toFixed(1)}%` : "Complete Archive"}</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <input id="rk-search" class="input" type="search" placeholder="Search team or conference..." value="${esc(state.rankFilter.search)}" />
+          <select id="rk-conf" class="select">
+            <option value="">All Conferences (${confs.length})</option>
+            ${confs.map((c) => `<option value="${esc(c)}" ${state.rankFilter.conf === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="toolbar-group">
+          ${[
+            ["all", "All D1"],
+            ["top25", "Top 25"],
+            ["power", "Power Confs"],
+            ["undefeated", "Undefeated"],
+            ["unlucky", "Unluckiest"],
+            ["lucky", "Luckiest"],
+          ]
+            .map(([id, lbl]) => `<button class="pill-btn ${state.rankFilter.pill === id ? "active" : ""}" data-pill="${id}">${lbl}</button>`)
+            .join("")}
+          <a class="btn btn-secondary" href="data.csv" download>CSV</a>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table" id="rankings-table">
+          <thead>
+            <tr>
+              <th data-sort="rank">Rk</th>
+              <th data-sort="team">Team</th>
+              <th data-sort="conf">Conf</th>
+              <th data-sort="w" class="num">W-L</th>
+              <th data-sort="cw" class="num">Conf</th>
+              <th data-sort="rating" class="num">Rating</th>
+              <th data-sort="avg_wp" class="num">Avg Win Prob</th>
+              <th data-sort="sos" class="num">SOS</th>
+              <th data-sort="pace" class="num">Pace</th>
+              <th data-sort="luck" class="num">Luck</th>
+              <th data-sort="efg" class="num">eFG%</th>
+              <th data-sort="off_eff" class="num">Off Eff</th>
+            </tr>
+          </thead>
+          <tbody id="rankings-tbody"></tbody>
+        </table>
+      </div>
+    `;
+
+    function drawRows() {
+      const f = state.rankFilter;
+      const q = f.search.trim().toLowerCase();
+      let list = teams.filter((t) => {
+        if (q && !t.team.toLowerCase().includes(q) && !t.conf.toLowerCase().includes(q)) return false;
+        if (f.conf && t.conf !== f.conf) return false;
+        if (f.pill === "top25" && t.rank > 25) return false;
+        if (f.pill === "power" && !POWER_CONFS.has(t.conf)) return false;
+        if (f.pill === "undefeated" && !(t.w >= 1 && t.l === 0)) return false;
+        return true;
+      });
+      if (f.pill === "unlucky") list = sortItems(list, "luck", "asc").slice(0, 40);
+      else if (f.pill === "lucky") list = sortItems(list, "luck", "desc").slice(0, 40);
+      else list = sortItems(list, f.sortKey, f.sortDir);
+
+      document.querySelectorAll("#rankings-table thead th").forEach((th) => {
+        th.classList.remove("sort-asc", "sort-desc");
+        if (th.dataset.sort === f.sortKey) th.classList.add(f.sortDir === "asc" ? "sort-asc" : "sort-desc");
+      });
+
+      const tbody = $("#rankings-tbody");
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="12" class="empty-state">No teams match your current filter.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list
+        .map(
+          (t) => `<tr>
+            <td class="rank-num">${t.rank}</td>
+            <td>${teamLink(t.team, t.team_id, season, t.logo)}</td>
+            <td>${confLink(t.conf, season)}</td>
+            <td class="num">${t.w}-${t.l}</td>
+            <td class="num">${t.cw}-${t.cl}</td>
+            <td class="num"><strong>${fmtDec(t.rating, 4)}</strong></td>
+            <td class="num">${fmtPct(t.avg_wp, 1)}<span class="sub-rank">${t.avg_wp_rank || ""}</span></td>
+            <td class="num">${fmtDec(t.sos, 3)}<span class="sub-rank">${t.sos_rank || ""}</span></td>
+            <td class="num">${fmtDec(t.pace, 1)}<span class="sub-rank">${t.pace_rank || ""}</span></td>
+            <td class="num">${luckBadge(t.luck)}<span class="sub-rank">${t.luck_rank || ""}</span></td>
+            <td class="num">${t.efg ? fmtPct(t.efg, 1) : "—"}</td>
+            <td class="num">${t.off_eff ? fmtDec(t.off_eff, 1) : "—"}</td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    $("#rk-search").addEventListener("input", (e) => {
+      state.rankFilter.search = e.target.value;
+      drawRows();
+    });
+    $("#rk-conf").addEventListener("change", (e) => {
+      state.rankFilter.conf = e.target.value;
+      drawRows();
+    });
+    document.querySelectorAll("[data-pill]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.rankFilter.pill = btn.dataset.pill;
+        document.querySelectorAll("[data-pill]").forEach((b) => b.classList.toggle("active", b === btn));
+        drawRows();
+      });
+    });
+    document.querySelectorAll("#rankings-table thead th[data-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.sort;
+        if (state.rankFilter.sortKey === key) {
+          state.rankFilter.sortDir = state.rankFilter.sortDir === "asc" ? "desc" : "asc";
+        } else {
+          state.rankFilter.sortKey = key;
+          state.rankFilter.sortDir = key === "rank" || key === "team" || key === "conf" ? "asc" : "desc";
+        }
+        if (state.rankFilter.pill === "lucky" || state.rankFilter.pill === "unlucky") state.rankFilter.pill = "all";
+        drawRows();
+      });
+    });
+
+    drawRows();
+  }
+
+  function renderGameCardUpcoming(g, season) {
+    const isLive = g.status === "in";
+    const favHome = g.home_wp >= 0.5;
+    const favName = favHome ? g.home : g.away;
+    const favProb = favHome ? g.home_wp : 1 - g.home_wp;
+    const spread = Math.abs(g.pred_margin).toFixed(1);
+    const timeStr = g.status_detail || (g.start_utc ? new Date(g.start_utc).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
+
+    return `<div class="game-card">
+      <div class="game-card-head">
+        <span>${isLive ? `<span class="badge badge-live">LIVE</span> ` : ""}${esc(timeStr)}${g.tv ? ` · ${esc(g.tv)}` : ""}</span>
+        <span>${g.neutral ? "Neutral" : ""}${g.conf_game ? (g.neutral ? " · Conf" : "Conf") : ""}</span>
+      </div>
+      <div class="game-team-row">
+        <div class="game-team-name">
+          <span class="game-rank">${g.away_rank ? "#" + g.away_rank : ""}</span>
+          <a href="#team/${season}/${g.away_id}">${esc(g.away)}</a>
+          <span class="sub-rank">${esc(g.away_rec)}</span>
+        </div>
+        <div class="game-score">${isLive ? g.away_score : `<span class="sub-rank">Pred</span> ${g.pred_away}`}</div>
+      </div>
+      <div class="game-team-row">
+        <div class="game-team-name">
+          <span class="game-rank">${g.home_rank ? "#" + g.home_rank : ""}</span>
+          <a href="#team/${season}/${g.home_id}">${esc(g.home)}</a>
+          <span class="sub-rank">${esc(g.home_rec)}</span>
+        </div>
+        <div class="game-score">${isLive ? g.home_score : `<span class="sub-rank">Pred</span> ${g.pred_home}`}</div>
+      </div>
+      <div class="game-card-foot">
+        <span><strong>${esc(favName)}</strong> -${spread} (${(favProb * 100).toFixed(0)}%)</span>
+        <span>${g.odds ? `Line: ${esc(g.odds)}` : ""}</span>
+      </div>
+    </div>`;
+  }
+
+  function renderGameCardFinal(g, season) {
+    const homeWon = g.hs > g.as;
+    const hWp = g.h_wp != null ? g.h_wp : 0.5;
+    const aWp = g.a_wp != null ? g.a_wp : 1 - hWp;
+    const winWp = homeWon ? hWp : aWp;
+    const upsetDeserved = winWp < 0.45;
+    return `<div class="game-card">
+      <div class="game-card-head">
+        <span>Final${g.ot ? (g.ot > 1 ? ` (${g.ot}OT)` : " (OT)") : ""}${g.neut ? " · Neutral" : ""}${g.conf ? " · Conf" : ""}</span>
+        ${upsetDeserved ? `<span class="badge badge-neg">Won w/ ${(winWp * 100).toFixed(0)}% Cume WP</span>` : `<span>Winner Cume WP: <strong>${(winWp * 100).toFixed(1)}%</strong></span>`}
+      </div>
+      <div class="game-team-row">
+        <div class="game-team-name">
+          <span class="game-rank">${g.away_rank ? "#" + g.away_rank : ""}</span>
+          <a href="#team/${season}/${g.away_id}">${esc(g.away)}</a>
+          <span class="sub-rank">${(aWp * 100).toFixed(1)}% WP</span>
+        </div>
+        <div class="game-score ${!homeWon ? "winner" : ""}">${g.as}</div>
+      </div>
+      <div class="game-team-row">
+        <div class="game-team-name">
+          <span class="game-rank">${g.home_rank ? "#" + g.home_rank : ""}</span>
+          <a href="#team/${season}/${g.home_id}">${esc(g.home)}</a>
+          <span class="sub-rank">${(hWp * 100).toFixed(1)}% WP</span>
+        </div>
+        <div class="game-score ${homeWon ? "winner" : ""}">${g.hs}</div>
+      </div>
+      <div class="game-card-foot">
+        <span>${esc(g.loc || "")}</span>
+        ${g.chart ? `<a class="btn btn-secondary" style="padding:3px 9px;font-size:.75rem" href="#game/${g.id}">Win Prob Chart →</a>` : `<span>${g.pbp ? "PBP Scored" : "Margin Est."}</span>`}
+      </div>
+    </div>`;
+  }
+
+  async function renderToday() {
+    setActiveNav("today");
+    const app = $("#app");
+    const d = state.daily;
+    if (!d) {
+      app.innerHTML = `<div class="empty-state">No daily schedule loaded yet.</div>`;
+      return;
+    }
+    const s = d.season;
+    const up = d.today_upcoming || [];
+    const fin = d.today_final || [];
+    const tmrw = d.tomorrow_upcoming || [];
+
+    app.innerHTML = `
+      <div class="toolbar">
+        <h2 class="section-title">Today's Games &amp; Predictions (${fmtDateShort(d.today_date)})</h2>
+        <div class="toolbar-group">
+          <button class="pill-btn active" data-tfilter="all">All (${up.length + fin.length})</button>
+          <button class="pill-btn" data-tfilter="top25">Top 25 Involved</button>
+          <button class="pill-btn" data-tfilter="close">Projected Close (&le;4 pts)</button>
+          <a class="btn btn-secondary" href="todays_games.csv" download>CSV</a>
+        </div>
+      </div>
+      <div id="today-content"></div>
+      ${
+        tmrw.length
+          ? `<h3 class="section-title" style="margin-top:28px">Tomorrow's Slate (${fmtDateShort(d.tomorrow_date)} · ${tmrw.length} games)</h3>
+             <div class="games-grid">${tmrw.slice(0, 30).map((g) => renderGameCardUpcoming(g, s)).join("")}</div>`
+          : ""
+      }
+    `;
+
+    function drawToday(mode) {
+      const filtUp = up.filter((g) => {
+        if (mode === "top25") return (g.home_rank && g.home_rank <= 25) || (g.away_rank && g.away_rank <= 25);
+        if (mode === "close") return Math.abs(g.pred_margin) <= 4.0;
+        return true;
+      });
+      const filtFin = fin.filter((g) => {
+        if (mode === "top25") return (g.home_rank && g.home_rank <= 25) || (g.away_rank && g.away_rank <= 25);
+        if (mode === "close") return Math.abs(g.hs - g.as) <= 5;
+        return true;
+      });
+      let html = "";
+      if (filtUp.length) {
+        html += `<div class="games-grid">${filtUp.map((g) => renderGameCardUpcoming(g, s)).join("")}</div>`;
+      }
+      if (filtFin.length) {
+        html += `<h3 class="section-title" style="margin-top:22px">Completed Today (${filtFin.length})</h3>
+                 <div class="games-grid">${filtFin.map((g) => renderGameCardFinal(g, s)).join("")}</div>`;
+      }
+      if (!html) html = `<div class="card empty-state">No games match this filter for ${fmtDateShort(d.today_date)}.</div>`;
+      $("#today-content").innerHTML = html;
+    }
+
+    document.querySelectorAll("[data-tfilter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-tfilter]").forEach((b) => b.classList.toggle("active", b === btn));
+        drawToday(btn.dataset.tfilter);
+      });
+    });
+    drawToday("all");
+  }
+
+  async function renderYesterday() {
+    setActiveNav("yesterday");
+    const app = $("#app");
+    const d = state.daily;
+    if (!d) return;
+    const games = d.yesterday_final || [];
+    const s = d.season;
+    app.innerHTML = `
+      <div class="toolbar">
+        <h2 class="section-title">Completed Games Recap (${fmtDateShort(d.yesterday_date)} · ${games.length} games)</h2>
+        <div class="toolbar-group">
+          <button class="pill-btn active" data-yfilter="all">All (${games.length})</button>
+          <button class="pill-btn" data-yfilter="top25">Top 25</button>
+          <button class="pill-btn" data-yfilter="lucky">Won w/ &lt;50% Cume WP</button>
+        </div>
+      </div>
+      <div id="yest-grid" class="games-grid"></div>
+    `;
+
+    function draw(mode) {
+      const list = games.filter((g) => {
+        if (mode === "top25") return (g.home_rank && g.home_rank <= 25) || (g.away_rank && g.away_rank <= 25);
+        if (mode === "lucky") {
+          const winWp = g.hs > g.as ? g.h_wp : g.a_wp;
+          return winWp != null && winWp < 0.5;
+        }
+        return true;
+      });
+      $("#yest-grid").innerHTML = list.length
+        ? list.map((g) => renderGameCardFinal(g, s)).join("")
+        : `<div class="card empty-state">No games match this filter.</div>`;
+    }
+    document.querySelectorAll("[data-yfilter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-yfilter]").forEach((b) => b.classList.toggle("active", b === btn));
+        draw(btn.dataset.yfilter);
+      });
+    });
+    draw("all");
+  }
+
+  async function renderTeam(seasonParam, teamParam) {
+    setActiveNav("team");
+    const season = Number(seasonParam) || state.currentSeason;
+    const data = await getSeason(season);
+    const decoded = decodeURIComponent(teamParam || "");
+    const team =
+      data.teams.find((t) => String(t.team_id) === decoded) ||
+      data.teams.find((t) => t.team.toLowerCase() === decoded.toLowerCase());
+
+    const app = $("#app");
+    if (!team) {
+      app.innerHTML = `<div class="card empty-state">Team not found in Season ${season}. <a href="#rankings">Back to Rankings</a></div>`;
+      return;
+    }
+
+    const teamByName = new Map(data.teams.map((t) => [t.team.toLowerCase(), t]));
+    const teamById = new Map(data.teams.map((t) => [t.team_id, t]));
+    const games = (data.games || []).filter(
+      (g) => (team.team_id && (g.home_id === team.team_id || g.away_id === team.team_id)) ||
+             g.home.toLowerCase() === team.team.toLowerCase() ||
+             g.away.toLowerCase() === team.team.toLowerCase()
+    );
+    const upcoming = (data.upcoming || []).filter(
+      (g) => g.home_id === team.team_id || g.away_id === team.team_id
+    );
+    const hist = (data.rank_history && data.rank_history[team.team]) || [];
+
+    app.innerHTML = `
+      <div style="margin-bottom:12px"><a href="#rankings">← Back to ${season - 1}-${String(season).slice(-2)} Rankings</a></div>
+      <div class="card hero-card">
+        <div style="display:flex;align-items:center;gap:16px">
+          ${team.logo ? `<img class="team-logo-lg" src="${esc(team.logo)}" alt="">` : ""}
+          <div>
+            <h1 style="margin:0;font-size:1.75rem">${esc(team.team)} <span style="color:var(--accent)">#${team.rank}</span></h1>
+            <div style="color:var(--text-muted);margin-top:2px">
+              ${confLink(team.conf, season)} · Record <strong>${team.w}-${team.l}</strong> (Conf ${team.cw}-${team.cl}) · Group ${esc(team.group)}
+            </div>
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">Rating</div><div class="kpi-value" style="font-size:1.25rem">${fmtDec(team.rating, 4)}</div>
+          </div>
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">Avg Cume WP</div><div class="kpi-value" style="font-size:1.25rem">${fmtPct(team.avg_wp, 1)} <span class="sub-rank">#${team.avg_wp_rank}</span></div>
+          </div>
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">SOS</div><div class="kpi-value" style="font-size:1.25rem">${fmtDec(team.sos, 3)} <span class="sub-rank">#${team.sos_rank}</span></div>
+          </div>
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">Luck</div><div class="kpi-value" style="font-size:1.25rem">${fmtSigned(team.luck, 2)} <span class="sub-rank">#${team.luck_rank}</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="card kpi-card"><div class="kpi-label">Pace / KP Tempo</div><div class="kpi-value">${fmtDec(team.pace, 1)}</div><div class="kpi-sub">KP Poss: ${team.kp_pace ? fmtDec(team.kp_pace, 1) : "—"} · Rank #${team.pace_rank}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Off / Def Efficiency</div><div class="kpi-value">${team.off_eff ? fmtDec(team.off_eff, 1) : "—"}</div><div class="kpi-sub">Def Eff: ${team.def_eff ? fmtDec(team.def_eff, 1) : "—"}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Shooting Splits</div><div class="kpi-value">${team.efg ? fmtPct(team.efg, 1) : "—"} eFG</div><div class="kpi-sub">3P ${team.tp_pct ? fmtPct(team.tp_pct, 1) : "—"} · 2P ${team.fg_pct ? fmtPct(team.fg_pct, 1) : "—"} · FT ${team.ft_pct ? fmtPct(team.ft_pct, 1) : "—"}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Turnover &amp; Assist Rate</div><div class="kpi-value">${team.to_rate ? fmtPct(team.to_rate, 1) : "—"} TO</div><div class="kpi-sub">AST/FGM: ${team.ast_rate ? fmtPct(team.ast_rate, 1) : "—"} · 3PA/FGA: ${team.tpa_rate ? fmtPct(team.tpa_rate, 1) : "—"}</div></div>
+      </div>
+
+      ${
+        hist.length >= 2
+          ? `<div class="card" style="margin-bottom:18px">
+               <h3 class="section-title">Season Ranking Trajectory</h3>
+               <div class="chart-box" style="height:240px"><canvas id="team-rank-chart"></canvas></div>
+             </div>`
+          : ""
+      }
+
+      ${
+        upcoming.length
+          ? `<h3 class="section-title">Upcoming Scheduled Games</h3>
+             <div class="games-grid" style="margin-bottom:20px">${upcoming.slice(0, 6).map((g) => renderGameCardUpcoming(g, season)).join("")}</div>`
+          : ""
+      }
+
+      <h3 class="section-title">Game-by-Game Cumulative Win Probability Log (${games.length} Games)</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Site</th>
+              <th>Opponent</th>
+              <th class="num">Opp Rk</th>
+              <th>Result</th>
+              <th>Cume Win Prob</th>
+              <th class="num">Game Luck</th>
+              <th>Chart</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${games
+              .map((g) => {
+                const isHome = (team.team_id && g.home_id === team.team_id) || g.home.toLowerCase() === team.team.toLowerCase();
+                const oppName = isHome ? g.away : g.home;
+                const oppId = isHome ? g.away_id : g.home_id;
+                const oppObj = teamById.get(oppId) || teamByName.get(oppName.toLowerCase());
+                const myScore = isHome ? g.hs : g.as;
+                const oppScore = isHome ? g.as : g.hs;
+                const won = myScore > oppScore;
+                const myWp = isHome ? g.h_wp : g.a_wp;
+                const gameLuck = myWp != null ? (won ? 1 : 0) - myWp : null;
+                const siteLabel = g.neut ? "N" : isHome ? "vs" : "@";
+                return `<tr>
+                  <td>${fmtDateShort(g.date)}</td>
+                  <td>${siteLabel}${g.conf ? ' <span class="badge badge-neu">Conf</span>' : ""}</td>
+                  <td>${oppObj ? teamLink(oppObj.team, oppObj.team_id, season, oppObj.logo) : esc(oppName)}</td>
+                  <td class="num">${oppObj ? "#" + oppObj.rank : "Non-D1"}</td>
+                  <td><span class="badge ${won ? "badge-pos" : "badge-neg"}">${won ? "W" : "L"}</span> ${myScore}-${oppScore}${g.ot ? ` (${g.ot}OT)` : ""}</td>
+                  <td>${wpBar(myWp)}</td>
+                  <td class="num">${gameLuck != null ? fmtSigned(gameLuck, 2) : "—"}</td>
+                  <td>${g.chart ? `<a href="#game/${g.id}">Chart →</a>` : "—"}</td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    if (hist.length >= 2 && window.Chart) {
+      const ctx = $("#team-rank-chart").getContext("2d");
+      const chart = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: hist.map((p) => fmtDateShort(p[0])),
+          datasets: [{
+            label: "SevenOT Rank",
+            data: hist.map((p) => p[1]),
+            borderColor: "#0f4c81",
+            backgroundColor: "rgba(15, 76, 129, 0.12)",
+            fill: true,
+            tension: 0.25,
+            pointRadius: 3,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { reverse: true, min: 1, title: { display: true, text: "National Rank" } },
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `Rank #${ctx.parsed.y} (Rating ${hist[ctx.dataIndex][2]})`,
+              },
+            },
+          },
+        },
+      });
+      state.charts.push(chart);
+    }
+  }
+
+  async function renderGameChart(gameId) {
+    setActiveNav("game");
+    const app = $("#app");
+    let g;
+    try {
+      g = await fetchJson(`data/games/${gameId}.json`);
+    } catch {
+      app.innerHTML = `<div class="card empty-state">Interactive play-by-play chart is not cached for Game ${esc(gameId)}. <a href="#today">Back to Games</a></div>`;
+      return;
+    }
+
+    const curve = g.curve || [];
+    const bh = (g.box && g.box.home) || {};
+    const ba = (g.box && g.box.away) || {};
+    const homeWon = g.home_score > g.away_score;
+
+    app.innerHTML = `
+      <div style="margin-bottom:12px"><a href="javascript:history.back()">← Back</a></div>
+      <div class="card hero-card">
+        <div>
+          <div style="font-size:.8rem;color:var(--text-muted)">${fmtDateShort(g.date)} · ${esc(g.location || "")}${g.neutral ? " · Neutral Site" : ""}${g.conf_game ? " · Conference Game" : ""}</div>
+          <h1 style="margin:4px 0;font-size:1.6rem">
+            <a href="#team/${g.season}/${g.away_id}">${esc(g.away)}</a> ${g.away_score}
+            &nbsp;@&nbsp;
+            <a href="#team/${g.season}/${g.home_id}">${esc(g.home)}</a> ${g.home_score}
+            ${g.ot ? `<span class="badge badge-neu">${g.ot}OT</span>` : ""}
+          </h1>
+        </div>
+        <div class="toolbar-group">
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">${esc(g.away)} Cume WP</div>
+            <div class="kpi-value" style="font-size:1.3rem">${(g.away_wp * 100).toFixed(1)}%</div>
+          </div>
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">${esc(g.home)} Cume WP</div>
+            <div class="kpi-value" style="font-size:1.3rem">${(g.home_wp * 100).toFixed(1)}%</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px">
+        <h3 class="section-title">Play-by-Play Win Probability (${esc(g.home)} Win %)</h3>
+        <div class="chart-box"><canvas id="game-wp-canvas"></canvas></div>
+        <div style="font-size:.78rem;color:var(--text-muted);margin-top:8px">
+          Matchup Group ${g.matchup_group} · Final outcome: <strong>${esc(homeWon ? g.home : g.away)}</strong> won by ${Math.abs(g.home_score - g.away_score)} ·
+          SevenOvertimes Cumulative Win Probability weights late-game performance while preventing garbage-time points from distorting team evaluation.
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
+        <div class="card">
+          <h3 class="section-title">Box Score Comparison</h3>
+          <table class="data-table">
+            <thead><tr><th>Stat</th><th class="num">${esc(g.away)}</th><th class="num">${esc(g.home)}</th></tr></thead>
+            <tbody>
+              <tr><td>Field Goals</td><td class="num">${ba.fgm != null ? ba.fgm : "—"}-${ba.fga != null ? ba.fga : "—"}</td><td class="num">${bh.fgm != null ? bh.fgm : "—"}-${bh.fga != null ? bh.fga : "—"}</td></tr>
+              <tr><td>3-Pointers</td><td class="num">${ba.tpm != null ? ba.tpm : "—"}-${ba.tpa != null ? ba.tpa : "—"}</td><td class="num">${bh.tpm != null ? bh.tpm : "—"}-${bh.tpa != null ? bh.tpa : "—"}</td></tr>
+              <tr><td>Free Throws</td><td class="num">${ba.ftm != null ? ba.ftm : "—"}-${ba.fta != null ? ba.fta : "—"}</td><td class="num">${bh.ftm != null ? bh.ftm : "—"}-${bh.fta != null ? bh.fta : "—"}</td></tr>
+              <tr><td>Rebounds (Off)</td><td class="num">${ba.reb != null ? ba.reb : "—"} (${ba.oreb != null ? ba.oreb : "—"})</td><td class="num">${bh.reb != null ? bh.reb : "—"} (${bh.oreb != null ? bh.oreb : "—"})</td></tr>
+              <tr><td>Assists</td><td class="num">${ba.ast != null ? ba.ast : "—"}</td><td class="num">${bh.ast != null ? bh.ast : "—"}</td></tr>
+              <tr><td>Turnovers</td><td class="num">${ba.to != null ? ba.to : "—"}</td><td class="num">${bh.to != null ? bh.to : "—"}</td></tr>
+              <tr><td>Est. Possessions</td><td class="num">${ba.poss != null ? ba.poss : "—"}</td><td class="num">${bh.poss != null ? bh.poss : "—"}</td></tr>
+              <tr><td>Largest Lead</td><td class="num">${ba.largest_lead != null ? ba.largest_lead : "—"}</td><td class="num">${bh.largest_lead != null ? bh.largest_lead : "—"}</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3 class="section-title">Top Win Probability Added (WPA)</h3>
+          <table class="data-table">
+            <thead><tr><th>Player</th><th>Team</th><th class="num">Pts/Reb/Ast</th><th class="num">WPA</th></tr></thead>
+            <tbody>
+              ${(g.wpa_leaders || [])
+                .map(
+                  (p) => `<tr>
+                    <td><strong>${esc(p.name || "Player")}</strong></td>
+                    <td>${esc(p.team)}</td>
+                    <td class="num">${p.pts}/${p.reb}/${p.ast}</td>
+                    <td class="num"><span class="badge ${p.wpa >= 0 ? "badge-pos" : "badge-neg"}">${fmtSigned(p.wpa, 1)}%</span></td>
+                  </tr>`
+                )
+                .join("") || `<tr><td colspan="4" class="empty-state">No player WPA data available.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    if (curve.length && window.Chart) {
+      const ctx = $("#game-wp-canvas").getContext("2d");
+      const labels = curve.map((c) => {
+        const per = c[0];
+        const m = c[1];
+        if (per > 2) return `OT${per - 2} ${m.toFixed(1)}m`;
+        const elapsed = Math.max(0, 40 - m);
+        return `${elapsed.toFixed(1)}m`;
+      });
+      const chart = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: `${g.home} Win Prob %`,
+              data: curve.map((c) => Number((c[2] * 100).toFixed(1))),
+              borderColor: "#0f4c81",
+              backgroundColor: "rgba(15, 76, 129, 0.14)",
+              fill: { target: { value: 50 }, above: "rgba(21,128,61,0.16)", below: "rgba(185,28,28,0.14)" },
+              borderWidth: 2.2,
+              pointRadius: 0,
+              pointHoverRadius: 5,
+              tension: 0.15,
+            },
+            {
+              label: "50% Toss-Up",
+              data: curve.map(() => 50),
+              borderColor: "rgba(120,130,145,0.5)",
+              borderDash: [5, 5],
+              borderWidth: 1,
+              pointRadius: 0,
+              fill: false,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          scales: {
+            y: { min: 0, max: 100, ticks: { callback: (v) => v + "%" } },
+            x: { ticks: { maxTicksLimit: 10 }, title: { display: true, text: "Game Time Elapsed" } },
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                title: (items) => {
+                  const pt = curve[items[0].dataIndex];
+                  return `${pt[1].toFixed(1)} min left · Score ${pt[4]} (${g.home} ${pt[3] >= 0 ? "+" : ""}${pt[3]})`;
+                },
+                label: (item) => {
+                  if (item.datasetIndex !== 0) return null;
+                  const pt = curve[item.dataIndex];
+                  return [`${g.home} Win Prob: ${item.parsed.y}%`, pt[5] || ""];
+                },
+              },
+            },
+          },
+        },
+      });
+      state.charts.push(chart);
+    }
+  }
+
+  async function renderConferences() {
+    setActiveNav("conferences");
+    const season = state.currentSeason;
+    const data = await getSeason(season);
+    const confs = sortItems(data.conferences || [], state.confSort.sortKey, state.confSort.sortDir);
+
+    $("#app").innerHTML = `
+      <h2 class="section-title">${season - 1}-${String(season).slice(-2)} Conference Rankings (${confs.length} Conferences)</h2>
+      <div class="table-wrap">
+        <table class="data-table" id="conf-table">
+          <thead>
+            <tr>
+              <th data-sort="rank">Rk</th>
+              <th data-sort="conf">Conference</th>
+              <th data-sort="teams" class="num">Teams</th>
+              <th data-sort="avg_rating" class="num">Avg Rating</th>
+              <th data-sort="top3_rating" class="num">Top-3 Avg</th>
+              <th data-sort="avg_wp" class="num">Avg Win Prob</th>
+              <th data-sort="avg_sos" class="num">Avg SOS</th>
+              <th data-sort="w" class="num">Combined W-L</th>
+              <th>Top Team</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${confs
+              .map(
+                (c) => `<tr>
+                  <td class="rank-num">${c.rank}</td>
+                  <td><strong>${confLink(c.conf, season)}</strong></td>
+                  <td class="num">${c.teams}</td>
+                  <td class="num"><strong>${fmtDec(c.avg_rating, 4)}</strong></td>
+                  <td class="num">${fmtDec(c.top3_rating, 4)}</td>
+                  <td class="num">${fmtPct(c.avg_wp, 1)}</td>
+                  <td class="num">${fmtDec(c.avg_sos, 3)}</td>
+                  <td class="num">${c.w}-${c.l}</td>
+                  <td>#${c.top_team_rank} ${esc(c.top_team)}</td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    document.querySelectorAll("#conf-table thead th[data-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const k = th.dataset.sort;
+        if (state.confSort.sortKey === k) state.confSort.sortDir = state.confSort.sortDir === "asc" ? "desc" : "asc";
+        else { state.confSort.sortKey = k; state.confSort.sortDir = k === "rank" || k === "conf" ? "asc" : "desc"; }
+        renderConferences();
+      });
+    });
+  }
+
+  async function renderConferenceDetail(seasonParam, confParam) {
+    setActiveNav("conferences");
+    const season = Number(seasonParam) || state.currentSeason;
+    const confName = decodeURIComponent(confParam || "");
+    const data = await getSeason(season);
+    const members = (data.teams || []).filter((t) => t.conf === confName);
+    const cInfo = (data.conferences || []).find((c) => c.conf === confName);
+
+    $("#app").innerHTML = `
+      <div style="margin-bottom:12px"><a href="#conferences">← All Conferences</a></div>
+      <div class="card hero-card">
+        <div>
+          <h1 style="margin:0">${esc(confName)} <span style="color:var(--accent)">${cInfo ? "#" + cInfo.rank : ""}</span></h1>
+          <div style="color:var(--text-muted)">${season - 1}-${String(season).slice(-2)} Season · ${members.length} Teams</div>
+        </div>
+        ${
+          cInfo
+            ? `<div class="toolbar-group">
+                 <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)"><div class="kpi-label">Avg Rating</div><div class="kpi-value" style="font-size:1.25rem">${fmtDec(cInfo.avg_rating, 4)}</div></div>
+                 <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)"><div class="kpi-label">Top-3 Rating</div><div class="kpi-value" style="font-size:1.25rem">${fmtDec(cInfo.top3_rating, 4)}</div></div>
+                 <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)"><div class="kpi-label">Avg SOS</div><div class="kpi-value" style="font-size:1.25rem">${fmtDec(cInfo.avg_sos, 3)}</div></div>
+               </div>`
+            : ""
+        }
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Nat Rk</th><th>Team</th><th class="num">W-L</th><th class="num">Conf</th>
+              <th class="num">Rating</th><th class="num">Avg WP</th><th class="num">SOS</th>
+              <th class="num">Pace</th><th class="num">Luck</th><th class="num">Conf Luck</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${members
+              .map(
+                (t) => `<tr>
+                  <td class="rank-num">${t.rank}</td>
+                  <td>${teamLink(t.team, t.team_id, season, t.logo)}</td>
+                  <td class="num">${t.w}-${t.l}</td>
+                  <td class="num">${t.cw}-${t.cl}</td>
+                  <td class="num"><strong>${fmtDec(t.rating, 4)}</strong></td>
+                  <td class="num">${fmtPct(t.avg_wp, 1)}</td>
+                  <td class="num">${fmtDec(t.sos, 3)}</td>
+                  <td class="num">${fmtDec(t.pace, 1)}</td>
+                  <td class="num">${luckBadge(t.luck)}</td>
+                  <td class="num">${luckBadge(t.conf_luck)}</td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  async function renderPlayers() {
+    setActiveNav("players");
+    const season = state.currentSeason;
+    const data = await getSeason(season);
+    const players = data.players || [];
+    const confs = [...new Set(players.map((p) => p.conf).filter(Boolean))].sort();
+
+    if (!players.length) {
+      $("#app").innerHTML = `<div class="card empty-state">Player Win Probability Added (WPA) data begins in the 2015-16 season. Switch to 2016–${state.manifest.current_season} above!</div>`;
+      return;
+    }
+
+    $("#app").innerHTML = `
+      <div class="toolbar">
+        <h2 class="section-title">${season - 1}-${String(season).slice(-2)} Player Win Probability Added (WPA) Leaders</h2>
+        <div class="toolbar-group">
+          <input id="pl-search" class="input" type="search" placeholder="Search player or team..." value="${esc(state.playerFilter.search)}" />
+          <select id="pl-conf" class="select">
+            <option value="">All Conferences</option>
+            ${confs.map((c) => `<option value="${esc(c)}" ${state.playerFilter.conf === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Rk</th><th>Player</th><th>Team</th><th>Conf</th><th>Pos/Yr</th>
+              <th class="num">GP</th><th class="num">PPG</th><th class="num">RPG</th><th class="num">APG</th>
+              <th class="num">Total WPA</th>
+            </tr>
+          </thead>
+          <tbody id="players-tbody"></tbody>
+        </table>
+      </div>
+    `;
+
+    function draw() {
+      const q = state.playerFilter.search.trim().toLowerCase();
+      const cf = state.playerFilter.conf;
+      const list = players.filter((p) => {
+        if (q && !p.name.toLowerCase().includes(q) && !p.team.toLowerCase().includes(q)) return false;
+        if (cf && p.conf !== cf) return false;
+        return true;
+      });
+      $("#players-tbody").innerHTML = list
+        .map(
+          (p) => `<tr>
+            <td class="rank-num">${p.rank}</td>
+            <td><strong>${esc(p.name)}</strong></td>
+            <td><a href="#team/${season}/${encodeURIComponent(p.team)}">${esc(p.team)}</a></td>
+            <td>${confLink(p.conf, season)}</td>
+            <td>${esc(p.yr || "—")}</td>
+            <td class="num">${p.gp != null ? p.gp : "—"}</td>
+            <td class="num">${p.ppg != null ? fmtDec(p.ppg, 1) : "—"}</td>
+            <td class="num">${p.rpg != null ? fmtDec(p.rpg, 1) : "—"}</td>
+            <td class="num">${p.apg != null ? fmtDec(p.apg, 1) : "—"}</td>
+            <td class="num"><span class="badge badge-pos">${fmtSigned(p.wpa, 3)}</span></td>
+          </tr>`
+        )
+        .join("") || `<tr><td colspan="10" class="empty-state">No players found.</td></tr>`;
+    }
+    $("#pl-search").addEventListener("input", (e) => { state.playerFilter.search = e.target.value; draw(); });
+    $("#pl-conf").addEventListener("change", (e) => { state.playerFilter.conf = e.target.value; draw(); });
+    draw();
+  }
+
+  async function renderStats() {
+    setActiveNav("stats");
+    const season = state.currentSeason;
+    const data = await getSeason(season);
+    const teams = data.teams || [];
+    const confs = [...new Set(teams.map((t) => t.conf).filter(Boolean))].sort();
+
+    $("#app").innerHTML = `
+      <div class="toolbar">
+        <h2 class="section-title">${season - 1}-${String(season).slice(-2)} Team Efficiency &amp; Four Factors</h2>
+        <div class="toolbar-group">
+          <input id="st-search" class="input" type="search" placeholder="Search team..." value="${esc(state.statsFilter.search)}" />
+          <select id="st-conf" class="select">
+            <option value="">All Conferences</option>
+            ${confs.map((c) => `<option value="${esc(c)}" ${state.statsFilter.conf === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table" id="stats-table">
+          <thead>
+            <tr>
+              <th data-sort="rank">Rk</th>
+              <th data-sort="team">Team</th>
+              <th data-sort="conf">Conf</th>
+              <th data-sort="off_eff" class="num">Off Eff</th>
+              <th data-sort="def_eff" class="num">Def Eff</th>
+              <th data-sort="kp_pace" class="num">KP Pace</th>
+              <th data-sort="efg" class="num">eFG%</th>
+              <th data-sort="tp_pct" class="num">3P%</th>
+              <th data-sort="fg_pct" class="num">2P%</th>
+              <th data-sort="ft_pct" class="num">FT%</th>
+              <th data-sort="to_rate" class="num">TO%</th>
+              <th data-sort="tpa_rate" class="num">3PA/FGA</th>
+              <th data-sort="ast_rate" class="num">AST/FGM</th>
+            </tr>
+          </thead>
+          <tbody id="stats-tbody"></tbody>
+        </table>
+      </div>
+    `;
+
+    function draw() {
+      const f = state.statsFilter;
+      const q = f.search.trim().toLowerCase();
+      let list = teams.filter((t) => {
+        if (q && !t.team.toLowerCase().includes(q)) return false;
+        if (f.conf && t.conf !== f.conf) return false;
+        return true;
+      });
+      list = sortItems(list, f.sortKey, f.sortDir);
+      document.querySelectorAll("#stats-table thead th").forEach((th) => {
+        th.classList.remove("sort-asc", "sort-desc");
+        if (th.dataset.sort === f.sortKey) th.classList.add(f.sortDir === "asc" ? "sort-asc" : "sort-desc");
+      });
+      $("#stats-tbody").innerHTML = list
+        .map(
+          (t) => `<tr>
+            <td class="rank-num">${t.rank}</td>
+            <td>${teamLink(t.team, t.team_id, season, t.logo)}</td>
+            <td>${confLink(t.conf, season)}</td>
+            <td class="num"><strong>${t.off_eff ? fmtDec(t.off_eff, 1) : "—"}</strong></td>
+            <td class="num">${t.def_eff ? fmtDec(t.def_eff, 1) : "—"}</td>
+            <td class="num">${t.kp_pace ? fmtDec(t.kp_pace, 1) : fmtDec(t.pace, 1)}</td>
+            <td class="num">${t.efg ? fmtPct(t.efg, 1) : "—"}</td>
+            <td class="num">${t.tp_pct ? fmtPct(t.tp_pct, 1) : "—"}</td>
+            <td class="num">${t.fg_pct ? fmtPct(t.fg_pct, 1) : "—"}</td>
+            <td class="num">${t.ft_pct ? fmtPct(t.ft_pct, 1) : "—"}</td>
+            <td class="num">${t.to_rate ? fmtPct(t.to_rate, 1) : "—"}</td>
+            <td class="num">${t.tpa_rate ? fmtPct(t.tpa_rate, 1) : "—"}</td>
+            <td class="num">${t.ast_rate ? fmtPct(t.ast_rate, 1) : "—"}</td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    $("#st-search").addEventListener("input", (e) => { state.statsFilter.search = e.target.value; draw(); });
+    $("#st-conf").addEventListener("change", (e) => { state.statsFilter.conf = e.target.value; draw(); });
+    document.querySelectorAll("#stats-table thead th[data-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const k = th.dataset.sort;
+        if (state.statsFilter.sortKey === k) state.statsFilter.sortDir = state.statsFilter.sortDir === "asc" ? "desc" : "asc";
+        else { state.statsFilter.sortKey = k; state.statsFilter.sortDir = (k === "rank" || k === "team" || k === "def_eff" || k === "to_rate") ? "asc" : "desc"; }
+        draw();
+      });
+    });
+    draw();
+  }
+
+  async function renderTools() {
+    setActiveNav("tools");
+    const season = state.currentSeason;
+    const data = await getSeason(season);
+
+    const tabs = [
+      ["simulator", "Matchup Simulator"],
+      ["wpcalc", "Win Prob Calculator"],
+      ["h2h", "Head-to-Head History (2008–" + state.manifest.current_season + ")"],
+      ["confmatrix", "Conf vs. Conf Matrix"],
+      ["comebacks", "Biggest Comebacks"],
+      ["streaks", "Undefeated & Home Streaks"],
+      ["doubles", "Double/Triple Doubles"],
+    ];
+
+    $("#app").innerHTML = `
+      <h2 class="section-title">Seven Overtimes Analytics Tools</h2>
+      <div class="tools-tabs">
+        ${tabs.map(([id, lbl]) => `<button class="pill-btn ${state.toolTab === id ? "active" : ""}" data-tool="${id}">${lbl}</button>`).join("")}
+      </div>
+      <div id="tool-panel"></div>
+    `;
+
+    document.querySelectorAll("[data-tool]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.toolTab = btn.dataset.tool;
+        renderTools();
+      });
+    });
+
+    const panel = $("#tool-panel");
+    const teamsSorted = [...(data.teams || [])].sort((a, b) => a.team.localeCompare(b.team));
+
+    if (state.toolTab === "simulator") {
+      const predModel = await getModel("prediction_model");
+      const defaultA = (data.teams[0] || {}).team_id;
+      const defaultB = (data.teams[1] || {}).team_id;
+      panel.innerHTML = `
+        <div class="card">
+          <h3 class="section-title">Create a Matchup — Score &amp; Win Probability Simulator</h3>
+          <div class="sim-grid">
+            <div>
+              <label class="kpi-label">Away / Team A</label>
+              <select id="sim-away" class="select" style="width:100%;margin-top:4px">
+                ${teamsSorted.map((t) => `<option value="${t.team_id}" ${t.team_id === defaultB ? "selected" : ""}>${esc(t.team)} (#${t.rank})</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="kpi-label">Home / Team B</label>
+              <select id="sim-home" class="select" style="width:100%;margin-top:4px">
+                ${teamsSorted.map((t) => `<option value="${t.team_id}" ${t.team_id === defaultA ? "selected" : ""}>${esc(t.team)} (#${t.rank})</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="kpi-label">Site</label>
+              <select id="sim-site" class="select" style="width:100%;margin-top:4px">
+                <option value="0">Home Court (Team B Home)</option>
+                <option value="1">Neutral Court</option>
+              </select>
+            </div>
+            <div>
+              <label class="kpi-label">Game Type</label>
+              <select id="sim-conf" class="select" style="width:100%;margin-top:4px">
+                <option value="0">Non-Conference</option>
+                <option value="1">Conference Game</option>
+              </select>
+            </div>
+          </div>
+          <div id="sim-output" class="sim-result"></div>
+        </div>
+      `;
+
+      const byId = new Map(data.teams.map((t) => [String(t.team_id), t]));
+      function calcSim() {
+        const away = byId.get($("#sim-away").value);
+        const home = byId.get($("#sim-home").value);
+        const neut = Number($("#sim-site").value);
+        const conf = Number($("#sim-conf").value);
+        if (!away || !home) return;
+        const feats = [1, home.rating, away.rating, neut, conf];
+        const margin = predModel.margin_coef.reduce((s, c, i) => s + c * feats[i], 0);
+        const logit = predModel.win_coef.reduce((s, c, i) => s + c * feats[i], 0);
+        const hWp = 1 / (1 + Math.exp(-Math.max(-25, Math.min(25, logit))));
+        const avgPace = (home.pace + away.pace) / 2;
+        const base = avgPace >= 50 && avgPace <= 95 ? avgPace : 72;
+        const hPts = Math.round(base + margin / 2);
+        const aPts = Math.round(base - margin / 2);
+        const fav = margin >= 0 ? home : away;
+        const favWp = margin >= 0 ? hWp : 1 - hWp;
+
+        $("#sim-output").innerHTML = `
+          <div style="font-size:.85rem;color:var(--text-muted)">${esc(away.team)} (#${away.rank}) ${neut ? "vs." : "@"} ${esc(home.team)} (#${home.rank})</div>
+          <div class="sim-score-big">${esc(away.team)} ${aPts} &nbsp;–&nbsp; ${hPts} ${esc(home.team)}</div>
+          <div style="font-size:1rem;margin-bottom:10px">
+            Projected Favorite: <strong>${esc(fav.team)} by ${Math.abs(margin).toFixed(1)} pts</strong> (${(favWp * 100).toFixed(1)}% win prob)
+          </div>
+          <div style="max-width:460px;margin:0 auto">${wpBar(hWp)}</div>
+          <div style="font-size:.75rem;color:var(--text-muted);margin-top:6px">
+            Model trained on ${predModel.trained_games.toLocaleString()} D1 games (${predModel.train_seasons}) · Historical accuracy ${(predModel.win_accuracy * 100).toFixed(1)}%
+          </div>
+        `;
+      }
+      ["#sim-away", "#sim-home", "#sim-site", "#sim-conf"].forEach((s) => $(s).addEventListener("change", calcSim));
+      calcSim();
+    } else if (state.toolTab === "wpcalc") {
+      const [wpNoGrp, wpGrp] = await Promise.all([getModel("wp_no_group"), getModel("wp_matchup_group")]);
+      panel.innerHTML = `
+        <div class="card">
+          <h3 class="section-title">Interactive In-Game Win Probability Calculator</h3>
+          <div class="sim-grid">
+            <div>
+              <label class="kpi-label">Minutes Remaining: <strong id="wp-min-val">10</strong> min</label>
+              <input id="wp-min" type="range" min="0" max="40" value="10" style="width:100%;margin-top:8px" />
+            </div>
+            <div>
+              <label class="kpi-label">Home Score Margin: <strong id="wp-mar-val">+5</strong></label>
+              <input id="wp-mar" type="range" min="-30" max="30" value="5" style="width:100%;margin-top:8px" />
+            </div>
+            <div>
+              <label class="kpi-label">Matchup Group (Home vs Away)</label>
+              <select id="wp-grp" class="select" style="width:100%;margin-top:4px">
+                <option value="all">All D1 Games (Unadjusted)</option>
+                <option value="1">Group 1: A (Top 50) vs A (Top 50)</option>
+                <option value="2">Group 2: A vs B (51–150)</option>
+                <option value="3">Group 3: A vs C (151+)</option>
+                <option value="4">Group 4: B vs A</option>
+                <option value="5">Group 5: B vs B</option>
+                <option value="6">Group 6: B vs C</option>
+                <option value="7">Group 7: C vs A</option>
+                <option value="8">Group 8: C vs B</option>
+                <option value="9">Group 9: C vs C</option>
+              </select>
+            </div>
+          </div>
+          <div id="wp-calc-out" class="sim-result"></div>
+        </div>
+      `;
+      function updateWpCalc() {
+        const mins = $("#wp-min").value;
+        const mar = $("#wp-mar").value;
+        const grp = $("#wp-grp").value;
+        $("#wp-min-val").textContent = mins;
+        $("#wp-mar-val").textContent = (Number(mar) > 0 ? "+" : "") + mar;
+        const wp = grp === "all" ? (wpNoGrp[mins] || {})[mar] : ((wpGrp[grp] || {})[mins] || {})[mar];
+        const v = wp != null ? wp : 0.5;
+        $("#wp-calc-out").innerHTML = `
+          <div class="kpi-label">Home Team Win Probability</div>
+          <div class="sim-score-big" style="color:var(--accent)">${(v * 100).toFixed(1)}%</div>
+          <div style="max-width:460px;margin:0 auto">${wpBar(v)}</div>
+          <div style="font-size:.8rem;color:var(--text-muted);margin-top:8px">Away Team Win Probability: ${((1 - v) * 100).toFixed(1)}%</div>
+        `;
+      }
+      ["#wp-min", "#wp-mar", "#wp-grp"].forEach((s) => $(s).addEventListener("input", updateWpCalc));
+      updateWpCalc();
+    } else if (state.toolTab === "h2h") {
+      panel.innerHTML = `
+        <div class="card">
+          <h3 class="section-title">All-Time Matchup History (2008–${state.manifest.current_season})</h3>
+          <div class="sim-grid">
+            <div>
+              <label class="kpi-label">Team 1</label>
+              <select id="h2h-a" class="select" style="width:100%;margin-top:4px">
+                ${teamsSorted.map((t) => `<option value="${esc(t.team)}" ${t.team === "Duke" ? "selected" : ""}>${esc(t.team)}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="kpi-label">Team 2</label>
+              <select id="h2h-b" class="select" style="width:100%;margin-top:4px">
+                ${teamsSorted.map((t) => `<option value="${esc(t.team)}" ${t.team === "North Carolina" ? "selected" : ""}>${esc(t.team)}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <button id="h2h-go" class="btn" style="width:100%;justify-content:center">Search All 20 Seasons</button>
+            </div>
+          </div>
+          <div id="h2h-out" style="margin-top:16px"></div>
+        </div>
+      `;
+      async function runH2H() {
+        const a = $("#h2h-a").value;
+        const b = $("#h2h-b").value;
+        if (a === b) { $("#h2h-out").innerHTML = `<div class="empty-state">Select two different teams.</div>`; return; }
+        $("#h2h-out").innerHTML = `<div class="loading">Scanning ${state.manifest.seasons.length} seasons...</div>`;
+        const matches = [];
+        for (const s of state.manifest.seasons) {
+          const sd = await getSeason(s);
+          for (const g of sd.games || []) {
+            const hl = g.home.toLowerCase();
+            const al = g.away.toLowerCase();
+            if ((hl === a.toLowerCase() && al === b.toLowerCase()) || (hl === b.toLowerCase() && al === a.toLowerCase())) {
+              matches.push({ ...g, season: s });
+            }
+          }
+        }
+        matches.sort((x, y) => y.date.localeCompare(x.date));
+        let aWins = 0, bWins = 0, aWpSum = 0, wpCnt = 0;
+        for (const g of matches) {
+          const aHome = g.home.toLowerCase() === a.toLowerCase();
+          const aSc = aHome ? g.hs : g.as;
+          const bSc = aHome ? g.as : g.hs;
+          if (aSc > bSc) aWins++; else bWins++;
+          const awp = aHome ? g.h_wp : g.a_wp;
+          if (awp != null) { aWpSum += awp; wpCnt++; }
+        }
+        $("#h2h-out").innerHTML = matches.length
+          ? `<div class="kpi-grid">
+               <div class="card kpi-card"><div class="kpi-label">Series Record</div><div class="kpi-value">${esc(a)} ${aWins}–${bWins} ${esc(b)}</div></div>
+               <div class="card kpi-card"><div class="kpi-label">Meetings Found</div><div class="kpi-value">${matches.length}</div></div>
+               <div class="card kpi-card"><div class="kpi-label">${esc(a)} Avg Cume WP</div><div class="kpi-value">${wpCnt ? fmtPct(aWpSum / wpCnt, 1) : "—"}</div></div>
+             </div>
+             <div class="table-wrap"><table class="data-table">
+               <thead><tr><th>Date</th><th>Season</th><th>Matchup</th><th>Score</th><th>Winner Cume WP</th></tr></thead>
+               <tbody>${matches.map((g) => {
+                 const hw = g.hs > g.as;
+                 const wwp = hw ? g.h_wp : g.a_wp;
+                 return `<tr>
+                   <td>${fmtDateShort(g.date)}</td><td>${g.season}</td>
+                   <td>${esc(g.away)} ${g.neut ? "vs." : "@"} ${esc(g.home)}</td>
+                   <td><strong>${g.as}–${g.hs}</strong>${g.ot ? ` (${g.ot}OT)` : ""}</td>
+                   <td>${wwp != null ? fmtPct(wwp, 1) : "—"}</td>
+                 </tr>`;
+               }).join("")}</tbody>
+             </table></div>`
+          : `<div class="empty-state">No games found between ${esc(a)} and ${esc(b)} since 2008.</div>`;
+      }
+      $("#h2h-go").addEventListener("click", runH2H);
+      runH2H();
+    } else if (state.toolTab === "confmatrix") {
+      // Compute Conf vs Conf non-conference record matrix for selected season
+      const teamConf = new Map(data.teams.map((t) => [t.team_id, t.conf]));
+      const teamConfByName = new Map(data.teams.map((t) => [t.team.toLowerCase(), t.conf]));
+      const topConfs = (data.conferences || []).slice(0, 10).map((c) => c.conf);
+      const grid = {};
+      for (const c of topConfs) grid[c] = {};
+      for (const g of data.games || []) {
+        const hc = teamConf.get(g.home_id) || teamConfByName.get(g.home.toLowerCase());
+        const ac = teamConf.get(g.away_id) || teamConfByName.get(g.away.toLowerCase());
+        if (!hc || !ac || hc === ac) continue;
+        if (!grid[hc] || !grid[ac]) continue;
+        grid[hc][ac] = grid[hc][ac] || { w: 0, l: 0 };
+        grid[ac][hc] = grid[ac][hc] || { w: 0, l: 0 };
+        if (g.hs > g.as) { grid[hc][ac].w++; grid[ac][hc].l++; }
+        else { grid[ac][hc].w++; grid[hc][ac].l++; }
+      }
+      panel.innerHTML = `
+        <div class="card">
+          <h3 class="section-title">${season - 1}-${String(season).slice(-2)} Conference vs. Conference Matrix (Top 10 Conferences)</h3>
+          <div style="font-size:.8rem;color:var(--text-muted);margin-bottom:10px">Read row vs. column (e.g., Row Conference W-L against Column Conference).</div>
+          <div class="table-wrap"><table class="data-table">
+            <thead><tr><th>Conf</th>${topConfs.map((c) => `<th class="num">${esc(c)}</th>`).join("")}</tr></thead>
+            <tbody>
+              ${topConfs.map((r) => `<tr><td><strong>${esc(r)}</strong></td>${topConfs.map((c) => {
+                if (r === c) return `<td class="num" style="color:var(--text-muted)">—</td>`;
+                const cell = grid[r][c];
+                if (!cell) return `<td class="num" style="color:var(--text-muted)">0-0</td>`;
+                const cls = cell.w > cell.l ? "badge-pos" : cell.w < cell.l ? "badge-neg" : "badge-neu";
+                return `<td class="num"><span class="badge ${cls}">${cell.w}-${cell.l}</span></td>`;
+              }).join("")}</tr>`).join("")}
+            </tbody>
+          </table></div>
+        </div>
+      `;
+    } else if (state.toolTab === "comebacks") {
+      const list = (data.tools && data.tools.comebacks) || [];
+      panel.innerHTML = list.length
+        ? `<div class="card"><h3 class="section-title">Biggest Comeback Wins (${season - 1}-${String(season).slice(-2)})</h3>
+           <div class="table-wrap"><table class="data-table">
+             <thead><tr><th>Date</th><th>Winner</th><th>Opponent</th><th>Score</th><th class="num">Max Deficit</th><th class="num">Winner Cume WP</th><th>Chart</th></tr></thead>
+             <tbody>${list.map((c) => `<tr>
+               <td>${fmtDateShort(c.date)}</td><td><strong>${esc(c.winner)}</strong></td><td>${esc(c.loser)}</td>
+               <td>${esc(c.score)}</td><td class="num"><span class="badge badge-neg">-${c.deficit}</span></td>
+               <td class="num">${c.winner_wp != null ? fmtPct(c.winner_wp, 1) : "—"}</td>
+               <td><a href="#game/${c.gid}">Chart →</a></td>
+             </tr>`).join("")}</tbody>
+           </table></div></div>`
+        : `<div class="card empty-state">Comeback play-by-play tracking is available for ESPN JSON seasons (2026 &amp; 2027).</div>`;
+    } else if (state.toolTab === "streaks") {
+      const undef = (data.tools && data.tools.undefeated) || data.teams.filter((t) => t.w >= 1 && t.l === 0);
+      const streaks = (data.tools && data.tools.home_streaks) || [];
+      panel.innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px">
+          <div class="card">
+            <h3 class="section-title">Undefeated Teams (${undef.length})</h3>
+            <table class="data-table">
+              <thead><tr><th>Rk</th><th>Team</th><th>Conf</th><th class="num">W-L</th><th class="num">Rating</th></tr></thead>
+              <tbody>${undef.map((t) => `<tr><td class="rank-num">${t.rank}</td><td>${teamLink(t.team, t.team_id, season)}</td><td>${esc(t.conf)}</td><td class="num">${t.w}-${t.l}</td><td class="num">${fmtDec(t.rating, 4)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty-state">No undefeated teams remaining.</td></tr>`}</tbody>
+            </table>
+          </div>
+          <div class="card">
+            <h3 class="section-title">Active Home Winning Streaks (${season - 1}-${String(season).slice(-2)})</h3>
+            <table class="data-table">
+              <thead><tr><th>Team</th><th>Conf</th><th class="num">Rank</th><th class="num">Home Streak</th></tr></thead>
+              <tbody>${streaks.slice(0, 25).map((s) => `<tr><td>${teamLink(s.team, s.team_id, season)}</td><td>${esc(s.conf)}</td><td class="num">#${s.rank}</td><td class="num"><span class="badge badge-pos">${s.streak} W</span></td></tr>`).join("") || `<tr><td colspan="4" class="empty-state">Switch to 2026 or 2027 for live home streaks.</td></tr>`}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    } else if (state.toolTab === "doubles") {
+      const dds = (data.tools && data.tools.double_doubles) || [];
+      const tds = (data.tools && data.tools.triple_doubles) || [];
+      panel.innerHTML = dds.length
+        ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px">
+             <div class="card"><h3 class="section-title">Double-Double Leaders</h3>
+               <table class="data-table"><thead><tr><th>Player</th><th>Team</th><th>Conf</th><th class="num">DD</th><th class="num">TD</th></tr></thead>
+               <tbody>${dds.slice(0, 40).map((p) => `<tr><td><strong>${esc(p.name)}</strong></td><td>${esc(p.team)}</td><td>${esc(p.conf)}</td><td class="num"><strong>${p.dd}</strong></td><td class="num">${p.td || ""}</td></tr>`).join("")}</tbody></table>
+             </div>
+             <div class="card"><h3 class="section-title">Triple-Doubles (${tds.length})</h3>
+               <table class="data-table"><thead><tr><th>Player</th><th>Team</th><th>Conf</th><th class="num">TD</th></tr></thead>
+               <tbody>${tds.map((p) => `<tr><td><strong>${esc(p.name)}</strong></td><td>${esc(p.team)}</td><td>${esc(p.conf)}</td><td class="num"><span class="badge badge-pos">${p.td}</span></td></tr>`).join("") || `<tr><td colspan="4" class="empty-state">None recorded yet this season.</td></tr>`}</tbody></table>
+             </div>
+           </div>`
+        : `<div class="card empty-state">Boxscore Double-Double &amp; Triple-Double tracking is available for 2026 &amp; 2027.</div>`;
+    }
+  }
+
+  async function renderDataPage() {
+    setActiveNav("data");
+    const m = state.manifest;
+    $("#app").innerHTML = `
+      <div class="card" style="margin-bottom:18px">
+        <h2 class="section-title">Raw Data Downloads &amp; JSON Endpoints</h2>
+        <p style="color:var(--text-muted)">All current-season data refreshes automatically on an hourly schedule during game hours and a full overnight rebuild.</p>
+        <div class="toolbar-group" style="margin-top:12px">
+          <a class="btn" href="data.csv" download>Download Current Team Metrics (data.csv)</a>
+          <a class="btn btn-secondary" href="todays_games.csv" download>Download Today's Predictions (todays_games.csv)</a>
+          <a class="btn btn-secondary" href="data/ranking_history.csv" download>Download Ranking History (CSV)</a>
+          <a class="btn btn-secondary" href="data/seasons/${m.current_season}.json" target="_blank">Current Season JSON</a>
+        </div>
+      </div>
+
+      <h3 class="section-title">Complete Historical Archive (${m.seasons.length} Seasons: ${Math.min(...m.seasons)}–${Math.max(...m.seasons)})</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Season</th><th class="num">D1 Teams</th><th class="num">Games</th><th>Top 3 Teams</th><th>Source</th><th>JSON</th></tr></thead>
+          <tbody>
+            ${(m.season_summaries || [])
+              .map(
+                (s) => `<tr>
+                  <td><a href="#rankings" onclick="window._selectSeason(${s.season})"><strong>${esc(s.label)} (${s.season})</strong></a></td>
+                  <td class="num">${s.team_count}</td>
+                  <td class="num">${(s.game_count || 0).toLocaleString()}</td>
+                  <td>${(s.top3 || []).map((t, i) => `#${i + 1} ${esc(t)}`).join(" · ")}</td>
+                  <td><span class="badge badge-neu">${s.source === "espn_json_api" ? "Live ESPN API" : "SQL Archive"}</span></td>
+                  <td><a href="data/seasons/${s.season}.json" target="_blank">JSON</a></td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderBlog() {
+    setActiveNav("blog");
+    $("#app").innerHTML = `
+      <div class="card prose">
+        <h1 style="margin-top:0">Seven Overtimes Analytics Blog Archive</h1>
+
+        <h3>Updating Game Predictions for the 2017 Season — 11/6/2016</h3>
+        <p>As long as I've been doing this site (since 2011), the rankings and game prediction methodology has followed six core steps: (1) creating win probabilities for any margin / time / team strength combination using historical play-by-play data; (2) computing a weighted average cumulative win probability for each game; (3) creating team rankings from average cumulative win probabilities; (4) computing Strength of Schedule (SOS) from opponents' ratings; (5) iterating rankings with SOS; and (6) predicting upcoming games from team ratings, site, and conference context.</p>
+        <img src="img/summary-margin-model-2.jpg" alt="Margin model summary" loading="lazy" />
+        <img src="img/winprob-vs-margin.jpg" alt="Win probability vs margin logistic curve" loading="lazy" />
+        <img src="img/ranking-methodology.jpg" alt="Ranking methodology accuracy comparison" loading="lazy" />
+        <img src="img/sample-winprob.JPG" alt="Sample win probability surface" loading="lazy" />
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:28px 0" />
+
+        <h3>Which Players Have Had the Biggest Regression Offensively? — 2/10/2016</h3>
+        <p>A look at players averaging over 20 minutes per game across consecutive seasons whose scoring dropped by more than 3.0 PPG and FG% fell by at least 5%, sparked by tracking Vanderbilt's Riley LaChance.</p>
+        <img src="img/regression-20160210.JPG" alt="Offensive regression table" loading="lazy" />
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:28px 0" />
+
+        <h3>Projecting the SEC – Big XII Challenge — 1/2016</h3>
+        <p>Mid-season non-conference showcase projections across all 10 SEC vs. Big XII matchups using Seven Overtimes cumulative win probability ratings.</p>
+        <img src="img/sec-bigxii.JPG" alt="SEC Big XII challenge projections" loading="lazy" />
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:28px 0" />
+
+        <h3>Comparing Conference Luck vs. Non-Conference Luck — 1/23/2016</h3>
+        <p>Luck is defined as actual wins minus expected wins from Cumulative Win Probability. Comparing conference luck to non-conference luck confirms there is virtually zero correlation—meaning "luck" truly regresses to the mean over time, helping identify teams whose win-loss record overstates or understates their underlying play.</p>
+        <img src="img/luck_20160123.jpg" alt="Conference vs Non-Conference Luck scatter plot" loading="lazy" />
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:28px 0" />
+
+        <h3>Putting Computer Rankings in Context — 3/1/2015</h3>
+        <p>Every computer ranking system has built-in clustering and variance, and arbitrary cutoffs like "Top 50 wins" can obscure how tightly clustered teams actually are. In a typical season, the gap between #67 and #91 can be just a handful of basis points in underlying win probability rating.</p>
+      </div>
+    `;
+  }
+
+  function renderAbout() {
+    setActiveNav("about");
+    $("#app").innerHTML = `
+      <div class="card prose">
+        <h1 style="margin-top:0">About Seven Overtimes</h1>
+        <p>The core idea behind Seven Overtimes rests on two key principles:</p>
+        <p><strong>1. The final score of a game can be very misleading.</strong> There are lots of ways to win by six—a team might dominate by 18 before bench players give up garbage-time buckets, or a close back-and-forth battle might swing by eight in the final minute on intentional fouls and free throws. By calculating a <em>cumulative win probability</em> across every play of the game, we resolve this problem and measure how well each team actually played throughout all 40 minutes.</p>
+        <p><strong>2. We draw too many conclusions from binary wins and losses.</strong> It is unfortunate that the end result of a game has to <a href="https://en.wikipedia.org/wiki/Wave_function_collapse" target="_blank" rel="noopener">"collapse"</a> into one of two values—a win or a loss. While a single-elimination tournament requires one team to advance, the outcome of a single possession shouldn't cloud our judgment of how good a team really is.</p>
+
+        <h3>How the Rating System Works</h3>
+        <ol>
+          <li><strong>Play-by-Play Win Probabilities:</strong> Every play in every D1 game is mapped to an empirical win probability given score margin, minutes remaining, and matchup tier (Group A: Top 50, Group B: 51–150, Group C: 151+).</li>
+          <li><strong>Time-Weighted Cumulative Win Probability:</strong> Plays are averaged across eight 5-minute windows with progressive weights (<code>0.1, 0.2, 0.3, 0.4, 0.8, 0.9, 1.0, 1.0</code>), emphasizing competitive late-game play while smoothing out final-minute free-throw noise.</li>
+          <li><strong>Two-Pass Strength of Schedule Rating:</strong> A team's Rating blends its Average Cumulative Win Probability with its opponents' Average Cumulative Win Probability using a season-progressing SOS weight (<code>31%</code> early season up to <code>72%</code> by March), then re-evaluates play win probabilities using the updated A/B/C matchup tiers.</li>
+          <li><strong>Luck:</strong> Defined simply as <code>Actual D1 Wins − Sum(Cumulative Win Probabilities)</code>, measuring how many games a team has won above or below what its play-by-play performance warranted.</li>
+        </ol>
+
+        <h3>Background</h3>
+        <p>The original research behind this system was presented at the <strong>2012 MIT Sloan Sports Analytics Conference</strong>.</p>
+        <p>Created by <strong>Mark Bashuk</strong> — born and raised in Atlanta, Georgia, Vanderbilt University alumnus (Mathematics &amp; Physics), former BI/ETL/Data Warehousing analyst at RaceTrac Petroleum and the Oakland Athletics.</p>
+        <p>Follow on X/Twitter: <a href="https://x.com/SevenOvertimes" target="_blank" rel="noopener">@SevenOvertimes</a> &middot; Email: <a href="mailto:sevenovertimes@gmail.com">sevenovertimes@gmail.com</a></p>
+      </div>
+    `;
+  }
+
+  // ==================== ROUTER & INIT ====================
+
+  async function route() {
+    destroyCharts();
+    const raw = (location.hash || "#rankings").replace(/^#/, "");
+    const parts = raw.split("/");
+    const page = parts[0] || "rankings";
+
+    try {
+      if (page === "rankings") await renderRankings();
+      else if (page === "today") await renderToday();
+      else if (page === "yesterday") await renderYesterday();
+      else if (page === "team") await renderTeam(parts[1], parts[2]);
+      else if (page === "game") await renderGameChart(parts[1]);
+      else if (page === "conferences") await renderConferences();
+      else if (page === "conference") await renderConferenceDetail(parts[1], parts[2]);
+      else if (page === "players") await renderPlayers();
+      else if (page === "stats") await renderStats();
+      else if (page === "tools") await renderTools();
+      else if (page === "data") await renderDataPage();
+      else if (page === "blog") renderBlog();
+      else if (page === "about") renderAbout();
+      else await renderRankings();
+    } catch (err) {
+      console.error(err);
+      $("#app").innerHTML = `<div class="card empty-state">Error rendering view: ${esc(err.message)}</div>`;
+    }
+  }
+
+  function initTheme() {
+    const saved = localStorage.getItem("so_theme");
+    if (saved === "dark") document.documentElement.setAttribute("data-theme", "dark");
+    const btn = $("#theme-toggle");
+    const syncLabel = () => {
+      const dark = document.documentElement.getAttribute("data-theme") === "dark";
+      btn.textContent = dark ? "Light" : "Dark";
+    };
+    syncLabel();
+    btn.addEventListener("click", () => {
+      const dark = document.documentElement.getAttribute("data-theme") === "dark";
+      document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+      localStorage.setItem("so_theme", dark ? "light" : "dark");
+      syncLabel();
+    });
+  }
+
+  window._selectSeason = (s) => {
+    state.currentSeason = Number(s);
+    $("#season-select").value = String(s);
+    route();
+  };
+
+  async function init() {
+    initTheme();
+    try {
+      const [manifest, daily] = await Promise.all([
+        fetchJson("data/manifest.json"),
+        fetchJson("data/daily.json").catch(() => null),
+      ]);
+      state.manifest = manifest;
+      state.daily = daily;
+      state.currentSeason = manifest.current_season;
+
+      $("#updated-text").textContent = fmtUpdated(manifest.updated_at);
+      const sel = $("#season-select");
+      sel.innerHTML = (manifest.seasons || [])
+        .map((s) => `<option value="${s}" ${s === state.currentSeason ? "selected" : ""}>${s - 1}-${String(s).slice(-2)} Season</option>`)
+        .join("");
+      sel.addEventListener("change", (e) => {
+        state.currentSeason = Number(e.target.value);
+        // If on team/conf detail, return to list for new season
+        const h = location.hash;
+        if (h.startsWith("#team/") || h.startsWith("#conference/")) {
+          location.hash = h.startsWith("#team/") ? "#rankings" : "#conferences";
+        } else {
+          route();
+        }
+      });
+
+      window.addEventListener("hashchange", route);
+      await route();
+    } catch (err) {
+      $("#app").innerHTML = `<div class="card empty-state">Could not load site manifest: ${esc(err.message)}</div>`;
+    }
+  }
+
+  init();
+})();

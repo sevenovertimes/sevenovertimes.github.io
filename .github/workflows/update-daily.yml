@@ -1,0 +1,83 @@
+name: Daily Overnight Full Rebuild & Deploy
+
+on:
+  schedule:
+    # 4:00 AM ET (09:00 UTC) daily during basketball season (Nov-Apr)
+    - cron: "0 9 * 1-4,11-12 *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Pipeline mode (daily, backfill, rebuild-site)"
+        required: false
+        default: "daily"
+      season:
+        description: "Season year or auto"
+        required: false
+        default: "auto"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+env:
+  TZ: America/New_York
+
+concurrency:
+  group: "sevenovertimes-deploy"
+  cancel-in-progress: false
+
+jobs:
+  daily-rebuild:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore ESPN SQLite cache
+        uses: actions/cache@v4
+        with:
+          path: data/raw_cache
+          key: espn-cache-${{ github.run_id }}
+          restore-keys: |
+            espn-cache-
+
+      - name: Run daily rebuild pipeline
+        run: |
+          MODE="${{ github.event.inputs.mode || 'daily' }}"
+          SEASON="${{ github.event.inputs.season || 'auto' }}"
+          python -m pipeline.update --mode "$MODE" --season "$SEASON" --workers 12
+
+      - name: Commit updated season snapshots
+        run: |
+          git config user.name "sevenovertimes-bot"
+          git config user.email "bot@sevenovertimes.com"
+          git add data/seasons/
+          if ! git diff --staged --quiet; then
+            git commit -m "Daily full rebuild ($(date -u +'%Y-%m-%d'))"
+            git push
+          fi
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

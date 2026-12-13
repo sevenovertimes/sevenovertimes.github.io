@@ -1,0 +1,28 @@
+{
+  "features": [
+    "intercept",
+    "home_rating",
+    "away_rating",
+    "is_neutral",
+    "is_conf"
+  ],
+  "margin_coef": [
+    3.825365,
+    73.047884,
+    -68.593044,
+    -3.133394,
+    -2.777564
+  ],
+  "win_coef": [
+    0.213106,
+    12.42779,
+    -11.362724,
+    -0.398236,
+    -0.227857
+  ],
+  "trained_games": 58056,
+  "train_seasons": "2015-2025",
+  "margin_mae": 9.335,
+  "margin_rmse": 11.922,
+  "win_accuracy": 0.7258
+}

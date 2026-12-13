@@ -1,0 +1,240 @@
+[
+  {
+    "id": 1,
+    "name": "ACC",
+    "commissioner": "Jim Phillips",
+    "hq": "Greensboro NC",
+    "founded": "1953"
+  },
+  {
+    "id": 2,
+    "name": "America East",
+    "commissioner": "Amy Huchthausen",
+    "hq": "Cambridge MA",
+    "founded": "1979"
+  },
+  {
+    "id": 34,
+    "name": "American",
+    "commissioner": "Tim Pernetti",
+    "hq": "Irving TX",
+    "founded": "2013"
+  },
+  {
+    "id": 3,
+    "name": "Atlantic Sun",
+    "commissioner": "Ted Gumbart",
+    "hq": "Macon GA",
+    "founded": "1978"
+  },
+  {
+    "id": 4,
+    "name": "Atlantic Ten",
+    "commissioner": "Bernadette McGlade",
+    "hq": "Newport News VA",
+    "founded": "1976"
+  },
+  {
+    "id": 5,
+    "name": "Big East",
+    "commissioner": "Val Ackerman",
+    "hq": "New York NY",
+    "founded": "2013"
+  },
+  {
+    "id": 6,
+    "name": "Big Sky",
+    "commissioner": "Douglas Fullerton",
+    "hq": "Ogden UT",
+    "founded": "1963"
+  },
+  {
+    "id": 7,
+    "name": "Big South",
+    "commissioner": "Kyle Kallander",
+    "hq": "Charlotte NC",
+    "founded": "1983"
+  },
+  {
+    "id": 8,
+    "name": "Big Ten",
+    "commissioner": "Jim Delaney",
+    "hq": "Park Ridge IL",
+    "founded": "1896"
+  },
+  {
+    "id": 9,
+    "name": "Big West",
+    "commissioner": "Dennis  Farrell",
+    "hq": "Irvine CA",
+    "founded": "1969"
+  },
+  {
+    "id": 10,
+    "name": "Big XII",
+    "commissioner": "Brett Yormark",
+    "hq": "Irving TX",
+    "founded": "1994"
+  },
+  {
+    "id": 11,
+    "name": "Colonial",
+    "commissioner": "Joe D'Antonio",
+    "hq": "Richmond VA",
+    "founded": "1979"
+  },
+  {
+    "id": 12,
+    "name": "Conference USA",
+    "commissioner": "Britton Banowksy",
+    "hq": "Irving TX",
+    "founded": "1995"
+  },
+  {
+    "id": 13,
+    "name": "Great West",
+    "commissioner": "",
+    "hq": "",
+    "founded": ""
+  },
+  {
+    "id": 14,
+    "name": "Horizon League",
+    "commissioner": "Jonathan LeCrone",
+    "hq": "Indianapolis IN",
+    "founded": "1979"
+  },
+  {
+    "id": 15,
+    "name": "Independent",
+    "commissioner": "",
+    "hq": "",
+    "founded": ""
+  },
+  {
+    "id": 16,
+    "name": "Ivy League",
+    "commissioner": "Robin Harris",
+    "hq": "Princeton NJ",
+    "founded": "1954"
+  },
+  {
+    "id": 17,
+    "name": "MAAC",
+    "commissioner": "Richard Esnor",
+    "hq": "Edison NJ",
+    "founded": "1980"
+  },
+  {
+    "id": 18,
+    "name": "MEAC",
+    "commissioner": "Dennis Thomas",
+    "hq": "Norfolk VA",
+    "founded": "1970"
+  },
+  {
+    "id": 19,
+    "name": "Mid-American",
+    "commissioner": "Jon Steinbrecher",
+    "hq": "Cleveland OH",
+    "founded": "1946"
+  },
+  {
+    "id": 20,
+    "name": "Missouri Valley",
+    "commissioner": "Doug Elgin",
+    "hq": "St. Louis MO",
+    "founded": "1907"
+  },
+  {
+    "id": 21,
+    "name": "Mountain West",
+    "commissioner": "Gloria Nevarez",
+    "hq": "Colorado Springs CO",
+    "founded": "1999"
+  },
+  {
+    "id": 22,
+    "name": "Northeast",
+    "commissioner": "Noreen Morris",
+    "hq": "Somerset NJ",
+    "founded": "1981"
+  },
+  {
+    "id": 23,
+    "name": "Ohio Valley",
+    "commissioner": "Beth DeBauche",
+    "hq": "Brentwood TN",
+    "founded": "1948"
+  },
+  {
+    "id": 24,
+    "name": "Pac-12",
+    "commissioner": "Teresa Gould",
+    "hq": "San Ramon CA",
+    "founded": "1915"
+  },
+  {
+    "id": 25,
+    "name": "Patriot League",
+    "commissioner": "Carolyn Femovich",
+    "hq": "Center Valley PA",
+    "founded": "1986"
+  },
+  {
+    "id": 26,
+    "name": "SEC",
+    "commissioner": "Greg Sankey",
+    "hq": "Birmingham AL",
+    "founded": "1932"
+  },
+  {
+    "id": 31,
+    "name": "SWAC",
+    "commissioner": "Duer Sharp",
+    "hq": "Birmingham AL",
+    "founded": "1920"
+  },
+  {
+    "id": 27,
+    "name": "Southern Conference",
+    "commissioner": "John Iamarino",
+    "hq": "Spartanburg SC",
+    "founded": "1921"
+  },
+  {
+    "id": 28,
+    "name": "Southland",
+    "commissioner": "Tom Burnett",
+    "hq": "Frisco TX",
+    "founded": "1963"
+  },
+  {
+    "id": 29,
+    "name": "Summit League",
+    "commissioner": "Tom Douple",
+    "hq": "Elmhurst IL",
+    "founded": "1982"
+  },
+  {
+    "id": 30,
+    "name": "Sun Belt",
+    "commissioner": "Karl Benson",
+    "hq": "New Orleans LA",
+    "founded": "1976"
+  },
+  {
+    "id": 32,
+    "name": "WAC",
+    "commissioner": "Jeff Hurd",
+    "hq": "Englewood CO",
+    "founded": "1962"
+  },
+  {
+    "id": 33,
+    "name": "West Coast",
+    "commissioner": "Jamie Zaninovich",
+    "hq": "San Bruno CA",
+    "founded": "1952"
+  }
+]

@@ -1,0 +1,71 @@
+name: Hourly Game Hours Refresh & Deploy
+
+on:
+  schedule:
+    # Hourly during college basketball game hours: 9 AM - 1 AM ET (14:00-23:00 & 00:00-06:00 UTC), Nov-Apr
+    - cron: "15 0-6,14-23 * 1-4,11-12 *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+env:
+  TZ: America/New_York
+
+concurrency:
+  group: "sevenovertimes-deploy"
+  cancel-in-progress: false
+
+jobs:
+  update-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore ESPN SQLite cache
+        uses: actions/cache@v4
+        with:
+          path: data/raw_cache
+          key: espn-cache-${{ github.run_id }}
+          restore-keys: |
+            espn-cache-
+
+      - name: Run hourly update pipeline
+        run: python -m pipeline.update --mode hourly --season auto --workers 12
+
+      - name: Commit updated current-season data
+        run: |
+          git config user.name "sevenovertimes-bot"
+          git config user.email "bot@sevenovertimes.com"
+          git add data/seasons/
+          if ! git diff --staged --quiet; then
+            git commit -m "Hourly data refresh ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+            git push
+          fi
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

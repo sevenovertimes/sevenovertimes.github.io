@@ -1,0 +1,2914 @@
+{
+  "103": {
+    "conference": "ACC",
+    "display_name": "Boston College",
+    "full_name": "boston-college-eagles",
+    "id": 103,
+    "mascot": "Eagles",
+    "name": "Boston College"
+  },
+  "104": {
+    "conference": "Patriot League",
+    "display_name": "Boston U",
+    "full_name": "boston-university-terriers",
+    "id": 104,
+    "mascot": "Terriers",
+    "name": "Boston U"
+  },
+  "107": {
+    "conference": "Patriot League",
+    "display_name": "Holy Cross",
+    "full_name": "holy-cross-crusaders",
+    "id": 107,
+    "mascot": "Crusaders",
+    "name": "Holy Cross"
+  },
+  "108": {
+    "conference": "Ivy League",
+    "display_name": "Harvard",
+    "full_name": "harvard-crimson",
+    "id": 108,
+    "mascot": "Crimson",
+    "name": "Harvard"
+  },
+  "111": {
+    "conference": "Colonial",
+    "display_name": "Northeastern",
+    "full_name": "northeastern-huskies",
+    "id": 111,
+    "mascot": "Huskies",
+    "name": "Northeastern"
+  },
+  "112358": {
+    "conference": "Northeast",
+    "display_name": "Long Island",
+    "full_name": "long-island-university-sharks",
+    "id": 112358,
+    "mascot": "Sharks",
+    "name": "Long Island"
+  },
+  "113": {
+    "conference": "Atlantic Ten",
+    "display_name": "Massachusetts",
+    "full_name": "massachusetts-minutemen",
+    "id": 113,
+    "mascot": "Minutemen",
+    "name": "Massachusetts"
+  },
+  "116": {
+    "conference": "MAAC",
+    "display_name": "Mount St. Mary's",
+    "full_name": "mount-st-mary-mountaineers",
+    "id": 116,
+    "mascot": "Mountaineers",
+    "name": "Mount St. Marys"
+  },
+  "119": {
+    "conference": "Colonial",
+    "display_name": "Towson",
+    "full_name": "towson-tigers",
+    "id": 119,
+    "mascot": "Tigers",
+    "name": "Towson"
+  },
+  "12": {
+    "conference": "Big XII",
+    "display_name": "Arizona",
+    "full_name": "arizona-wildcats",
+    "id": 12,
+    "mascot": "Wildcats",
+    "name": "Arizona"
+  },
+  "120": {
+    "conference": "Big Ten",
+    "display_name": "Maryland",
+    "full_name": "maryland-terrapins",
+    "id": 120,
+    "mascot": "Terrapins",
+    "name": "Maryland"
+  },
+  "127": {
+    "conference": "Big Ten",
+    "display_name": "Michigan State",
+    "full_name": "michigan-state-spartans",
+    "id": 127,
+    "mascot": "Spartans",
+    "name": "Michigan St"
+  },
+  "13": {
+    "conference": "Big West",
+    "display_name": "Cal Poly",
+    "full_name": "cal-poly-mustangs",
+    "id": 13,
+    "mascot": "Mustangs",
+    "name": "Cal Poly"
+  },
+  "130": {
+    "conference": "Big Ten",
+    "display_name": "Michigan",
+    "full_name": "michigan-wolverines",
+    "id": 130,
+    "mascot": "Wolverines",
+    "name": "Michigan"
+  },
+  "135": {
+    "conference": "Big Ten",
+    "display_name": "Minnesota",
+    "full_name": "minnesota-golden-gophers",
+    "id": 135,
+    "mascot": "Golden Gophers",
+    "name": "Minnesota"
+  },
+  "139": {
+    "conference": "Atlantic Ten",
+    "display_name": "Saint Louis",
+    "full_name": "saint-louis-billikens",
+    "id": 139,
+    "mascot": "Billikens",
+    "name": "Saint Louis"
+  },
+  "140": {
+    "conference": "Summit League",
+    "display_name": "UMKC",
+    "full_name": "umkc-kangaroos",
+    "id": 140,
+    "mascot": "Kangaroos",
+    "name": "UMKC"
+  },
+  "142": {
+    "conference": "SEC",
+    "display_name": "Missouri",
+    "full_name": "missouri-tigers",
+    "id": 142,
+    "mascot": "Tigers",
+    "name": "Missouri"
+  },
+  "145": {
+    "conference": "SEC",
+    "display_name": "Mississippi",
+    "full_name": "mississippi-rebels",
+    "id": 145,
+    "mascot": "Rebels",
+    "name": "Ole Miss"
+  },
+  "147": {
+    "conference": "Big Sky",
+    "display_name": "Montana State",
+    "full_name": "montana-state-bobcats",
+    "id": 147,
+    "mascot": "Bobcats",
+    "name": "Montana St"
+  },
+  "149": {
+    "conference": "Big Sky",
+    "display_name": "Montana",
+    "full_name": "montana-grizzlies",
+    "id": 149,
+    "mascot": "Grizzlies",
+    "name": "Montana"
+  },
+  "150": {
+    "conference": "ACC",
+    "display_name": "Duke",
+    "full_name": "duke-blue-devils",
+    "id": 150,
+    "mascot": "Blue Devils",
+    "name": "Duke"
+  },
+  "151": {
+    "conference": "American",
+    "display_name": "East Carolina",
+    "full_name": "east-carolina-pirates",
+    "id": 151,
+    "mascot": "Pirates",
+    "name": "East Carolina"
+  },
+  "152": {
+    "conference": "ACC",
+    "display_name": "North Carolina State",
+    "full_name": "north-carolina-state-wolfpack",
+    "id": 152,
+    "mascot": "Wolfpack",
+    "name": "N Carolina St"
+  },
+  "153": {
+    "conference": "ACC",
+    "display_name": "North Carolina",
+    "full_name": "north-carolina-tar-heels",
+    "id": 153,
+    "mascot": "Tar Heels",
+    "name": "North Carolina"
+  },
+  "154": {
+    "conference": "ACC",
+    "display_name": "Wake Forest",
+    "full_name": "wake-forest-demon-deacons",
+    "id": 154,
+    "mascot": "Demon Deacons",
+    "name": "Wake Forest"
+  },
+  "155": {
+    "conference": "Summit League",
+    "display_name": "North Dakota",
+    "full_name": "north-dakota-fighting-sioux",
+    "id": 155,
+    "mascot": "Fighting Sioux",
+    "name": "North Dakota"
+  },
+  "156": {
+    "conference": "Big East",
+    "display_name": "Creighton",
+    "full_name": "creighton-bluejays",
+    "id": 156,
+    "mascot": "Bluejays",
+    "name": "Creighton"
+  },
+  "158": {
+    "conference": "Big Ten",
+    "display_name": "Nebraska",
+    "full_name": "nebraska-cornhuskers",
+    "id": 158,
+    "mascot": "Cornhuskers",
+    "name": "Nebraska"
+  },
+  "159": {
+    "conference": "Ivy League",
+    "display_name": "Dartmouth",
+    "full_name": "dartmouth-big-green",
+    "id": 159,
+    "mascot": "Big Green",
+    "name": "Dartmouth"
+  },
+  "16": {
+    "conference": "Big Sky",
+    "display_name": "Sacramento State",
+    "full_name": "sacramento-state-hornets",
+    "id": 16,
+    "mascot": "Hornets",
+    "name": "Sacramento St"
+  },
+  "160": {
+    "conference": "America East",
+    "display_name": "New Hampshire",
+    "full_name": "new-hampshire-wildcats",
+    "id": 160,
+    "mascot": "Wildcats",
+    "name": "New Hampshire"
+  },
+  "161": {
+    "conference": "Northeast",
+    "display_name": "Fairleigh Dickinson",
+    "full_name": "fairleigh-dickinson-knights",
+    "id": 161,
+    "mascot": "Knights",
+    "name": "Fair Dickinson"
+  },
+  "163": {
+    "conference": "Ivy League",
+    "display_name": "Princeton",
+    "full_name": "princeton-tigers",
+    "id": 163,
+    "mascot": "Tigers",
+    "name": "Princeton"
+  },
+  "164": {
+    "conference": "Big Ten",
+    "display_name": "Rutgers",
+    "full_name": "rutgers-scarlet-knights",
+    "id": 164,
+    "mascot": "Knights",
+    "name": "Rutgers"
+  },
+  "166": {
+    "conference": "WAC",
+    "display_name": "New Mexico State",
+    "full_name": "new-mexico-state-aggies",
+    "id": 166,
+    "mascot": "Aggies",
+    "name": "New Mexico St"
+  },
+  "167": {
+    "conference": "Mountain West",
+    "display_name": "New Mexico",
+    "full_name": "new-mexico-lobos",
+    "id": 167,
+    "mascot": "Lobos",
+    "name": "New Mexico"
+  },
+  "171": {
+    "conference": "Ivy League",
+    "display_name": "Columbia",
+    "full_name": "columbia-lions",
+    "id": 171,
+    "mascot": "Lions",
+    "name": "Columbia"
+  },
+  "172": {
+    "conference": "Ivy League",
+    "display_name": "Cornell",
+    "full_name": "cornell-big-red",
+    "id": 172,
+    "mascot": "Big Red",
+    "name": "Cornell"
+  },
+  "179": {
+    "conference": "Atlantic Ten",
+    "display_name": "St. Bonaventure",
+    "full_name": "st-bonaventure-bonnies",
+    "id": 179,
+    "mascot": "Bonnies",
+    "name": "St. Bonaventure"
+  },
+  "183": {
+    "conference": "ACC",
+    "display_name": "Syracuse",
+    "full_name": "syracuse-orange",
+    "id": 183,
+    "mascot": "Orange",
+    "name": "Syracuse"
+  },
+  "189": {
+    "conference": "Mid-American",
+    "display_name": "Bowling Green",
+    "full_name": "bowling-green-falcons",
+    "id": 189,
+    "mascot": "Falcons",
+    "name": "Bowling Green"
+  },
+  "193": {
+    "conference": "Mid-American",
+    "display_name": "Miami (OH)",
+    "full_name": "miami-oh-redhawks",
+    "id": 193,
+    "mascot": "Redhawks",
+    "name": "Miami (OH)"
+  },
+  "194": {
+    "conference": "Big Ten",
+    "display_name": "Ohio State",
+    "full_name": "ohio-state-buckeyes",
+    "id": 194,
+    "mascot": "Buckeyes",
+    "name": "Ohio St"
+  },
+  "195": {
+    "conference": "Mid-American",
+    "display_name": "Ohio",
+    "full_name": "ohio-bobcats",
+    "id": 195,
+    "mascot": "Bobcats",
+    "name": "Ohio"
+  },
+  "197": {
+    "conference": "Big XII",
+    "display_name": "Oklahoma State",
+    "full_name": "oklahoma-state-cowboys",
+    "id": 197,
+    "mascot": "Cowboys",
+    "name": "Oklahoma St"
+  },
+  "198": {
+    "conference": "Summit League",
+    "display_name": "Oral Roberts",
+    "full_name": "oral-roberts-golden-eagles",
+    "id": 198,
+    "mascot": "Golden Eagles",
+    "name": "Oral Roberts"
+  },
+  "2": {
+    "conference": "SEC",
+    "display_name": "Auburn",
+    "full_name": "auburn-tigers",
+    "id": 2,
+    "mascot": "Tigers",
+    "name": "Auburn"
+  },
+  "2000": {
+    "conference": "WAC",
+    "display_name": "Abilene Christian",
+    "full_name": "abilene-christian-wildcats",
+    "id": 2000,
+    "mascot": "Wildcats",
+    "name": "Abilene Christian"
+  },
+  "2005": {
+    "conference": "Mountain West",
+    "display_name": "Air Force",
+    "full_name": "air-force-falcons",
+    "id": 2005,
+    "mascot": "Falcons",
+    "name": "Air Force"
+  },
+  "2006": {
+    "conference": "Mid-American",
+    "display_name": "Akron",
+    "full_name": "akron-zips",
+    "id": 2006,
+    "mascot": "Zips",
+    "name": "Akron"
+  },
+  "201": {
+    "conference": "SEC",
+    "display_name": "Oklahoma",
+    "full_name": "oklahoma-sooners",
+    "id": 201,
+    "mascot": "Sooners",
+    "name": "Oklahoma"
+  },
+  "2010": {
+    "conference": "SWAC",
+    "display_name": "Alabama A&M",
+    "full_name": "alabama-am-bulldogs",
+    "id": 2010,
+    "mascot": "Bulldogs",
+    "name": "Alabama A&M"
+  },
+  "2011": {
+    "conference": "SWAC",
+    "display_name": "Alabama State",
+    "full_name": "alabama-state-hornets",
+    "id": 2011,
+    "mascot": "Hornets",
+    "name": "Alabama St"
+  },
+  "2016": {
+    "conference": "SWAC",
+    "display_name": "Alcorn State",
+    "full_name": "alcorn-state-braves",
+    "id": 2016,
+    "mascot": "Braves",
+    "name": "Alcorn St"
+  },
+  "202": {
+    "conference": "American",
+    "display_name": "Tulsa",
+    "full_name": "tulsa-golden-hurricane",
+    "id": 202,
+    "mascot": "Golden Hurricane",
+    "name": "Tulsa"
+  },
+  "2026": {
+    "conference": "Sun Belt",
+    "display_name": "Appalachian State",
+    "full_name": "appalachian-state-mountaineers",
+    "id": 2026,
+    "mascot": "Mountaineers",
+    "name": "Appalachian St"
+  },
+  "2029": {
+    "conference": "SWAC",
+    "display_name": "Arkansas-Pine Bluff",
+    "full_name": "arkansas-pine-bluff-golden-lions",
+    "id": 2029,
+    "mascot": "Golden Lions",
+    "name": "AR-Pine Bluff"
+  },
+  "2031": {
+    "conference": "Ohio Valley",
+    "display_name": "Arkansas-Little Rock",
+    "full_name": "arkansas-little-rock-trojans",
+    "id": 2031,
+    "mascot": "Trojans",
+    "name": "AR-Little Rock"
+  },
+  "2032": {
+    "conference": "Sun Belt",
+    "display_name": "Arkansas State",
+    "full_name": "arkansas-state-red-wolves",
+    "id": 2032,
+    "mascot": "Red Wolves",
+    "name": "Arkansas St"
+  },
+  "204": {
+    "conference": "West Coast",
+    "display_name": "Oregon State",
+    "full_name": "oregon-state-beavers",
+    "id": 204,
+    "mascot": "Beavers",
+    "name": "Oregon St"
+  },
+  "2046": {
+    "conference": "Atlantic Sun",
+    "display_name": "Austin Peay",
+    "full_name": "austin-peay-governors",
+    "id": 2046,
+    "mascot": "Governors",
+    "name": "Austin Peay"
+  },
+  "2050": {
+    "conference": "Mid-American",
+    "display_name": "Ball State",
+    "full_name": "ball-state-cardinals",
+    "id": 2050,
+    "mascot": "Cardinals",
+    "name": "Ball St"
+  },
+  "2057": {
+    "conference": "Missouri Valley",
+    "display_name": "Belmont",
+    "full_name": "belmont-bruins",
+    "id": 2057,
+    "mascot": "Bruins",
+    "name": "Belmont"
+  },
+  "2065": {
+    "conference": "SWAC",
+    "display_name": "Bethune-Cookman",
+    "full_name": "bethune-cookman-wildcats",
+    "id": 2065,
+    "mascot": "Wildcats",
+    "name": "Bethune-Cook."
+  },
+  "2066": {
+    "conference": "America East",
+    "display_name": "Binghamton",
+    "full_name": "binghamton-bearcats",
+    "id": 2066,
+    "mascot": "Bearcats",
+    "name": "Binghamton"
+  },
+  "2083": {
+    "conference": "Patriot League",
+    "display_name": "Bucknell",
+    "full_name": "bucknell-bison",
+    "id": 2083,
+    "mascot": "Bison",
+    "name": "Bucknell"
+  },
+  "2084": {
+    "conference": "Mid-American",
+    "display_name": "Buffalo",
+    "full_name": "buffalo-bulls",
+    "id": 2084,
+    "mascot": "Bulls",
+    "name": "Buffalo"
+  },
+  "2086": {
+    "conference": "Big East",
+    "display_name": "Butler",
+    "full_name": "butler-bulldogs",
+    "id": 2086,
+    "mascot": "Bulldogs",
+    "name": "Butler"
+  },
+  "2097": {
+    "conference": "Big South",
+    "display_name": "Campbell",
+    "full_name": "campbell-fighting-camels",
+    "id": 2097,
+    "mascot": "Fighting Camels",
+    "name": "Campbell"
+  },
+  "2099": {
+    "conference": "MAAC",
+    "display_name": "Canisius",
+    "full_name": "canisius-golden-griffins",
+    "id": 2099,
+    "mascot": "Griffins",
+    "name": "Canisius"
+  },
+  "21": {
+    "conference": "Mountain West",
+    "display_name": "San Diego State",
+    "full_name": "san-diego-state-aztecs",
+    "id": 21,
+    "mascot": "Aztecs",
+    "name": "San Diego St"
+  },
+  "2110": {
+    "conference": "Atlantic Sun",
+    "display_name": "Central Arkansas",
+    "full_name": "central-arkansas-bears",
+    "id": 2110,
+    "mascot": "Bears",
+    "name": "Cent Arkansas"
+  },
+  "2115": {
+    "conference": "Northeast",
+    "display_name": "Central Connecticut State",
+    "full_name": "central-connecticut-state-blue-devils",
+    "id": 2115,
+    "mascot": "Blue Devils",
+    "name": "Cent Conn St"
+  },
+  "2116": {
+    "conference": "American",
+    "display_name": "UCF",
+    "full_name": "ucf-knights",
+    "id": 2116,
+    "mascot": "Knights",
+    "name": "UCF"
+  },
+  "2117": {
+    "conference": "Mid-American",
+    "display_name": "Central Michigan",
+    "full_name": "central-michigan-chippewas",
+    "id": 2117,
+    "mascot": "Chippewas",
+    "name": "Cent Michigan"
+  },
+  "2127": {
+    "conference": "Big South",
+    "display_name": "Charleston Southern",
+    "full_name": "charleston-southern-buccaneers",
+    "id": 2127,
+    "mascot": "Buccaneers",
+    "name": "CSU"
+  },
+  "213": {
+    "conference": "Big Ten",
+    "display_name": "Penn State",
+    "full_name": "penn-state-nittany-lions",
+    "id": 213,
+    "mascot": "Nittany Lions",
+    "name": "Penn St"
+  },
+  "2130": {
+    "conference": "Independent",
+    "display_name": "Chicago State",
+    "full_name": "chicago-state-cougars",
+    "id": 2130,
+    "mascot": "Cougars",
+    "name": "Chicago St"
+  },
+  "2132": {
+    "conference": "Big XII",
+    "display_name": "Cincinnati",
+    "full_name": "cincinnati-bearcats",
+    "id": 2132,
+    "mascot": "Bearcats",
+    "name": "Cincinnati"
+  },
+  "2142": {
+    "conference": "Patriot League",
+    "display_name": "Colgate",
+    "full_name": "colgate-raiders",
+    "id": 2142,
+    "mascot": "Raiders",
+    "name": "Colgate"
+  },
+  "2154": {
+    "conference": "MEAC",
+    "display_name": "Coppin State",
+    "full_name": "coppin-state-eagles",
+    "id": 2154,
+    "mascot": "Eagles",
+    "name": "Coppin St"
+  },
+  "2166": {
+    "conference": "Atlantic Ten",
+    "display_name": "Davidson",
+    "full_name": "davidson-wildcats",
+    "id": 2166,
+    "mascot": "Wildcats",
+    "name": "Davidson"
+  },
+  "2168": {
+    "conference": "Atlantic Ten",
+    "display_name": "Dayton",
+    "full_name": "dayton-flyers",
+    "id": 2168,
+    "mascot": "Flyers",
+    "name": "Dayton"
+  },
+  "2169": {
+    "conference": "MEAC",
+    "display_name": "Delaware State",
+    "full_name": "delaware-state-hornets",
+    "id": 2169,
+    "mascot": "Hornets",
+    "name": "Delaware St"
+  },
+  "2172": {
+    "conference": "Summit League",
+    "display_name": "Denver",
+    "full_name": "denver-pioneers",
+    "id": 2172,
+    "mascot": "Pioneers",
+    "name": "Denver"
+  },
+  "2174": {
+    "conference": "Horizon League",
+    "display_name": "Detroit",
+    "full_name": "detroit-titans",
+    "id": 2174,
+    "mascot": "Titans",
+    "name": "Detroit"
+  },
+  "218": {
+    "conference": "American",
+    "display_name": "Temple",
+    "full_name": "temple-owls",
+    "id": 218,
+    "mascot": "Owls",
+    "name": "Temple"
+  },
+  "2181": {
+    "conference": "Missouri Valley",
+    "display_name": "Drake",
+    "full_name": "drake-bulldogs",
+    "id": 2181,
+    "mascot": "Bulldogs",
+    "name": "Drake"
+  },
+  "2182": {
+    "conference": "Colonial",
+    "display_name": "Drexel",
+    "full_name": "drexel-dragons",
+    "id": 2182,
+    "mascot": "Dragons",
+    "name": "Drexel"
+  },
+  "2184": {
+    "conference": "Atlantic Ten",
+    "display_name": "Duquesne",
+    "full_name": "duquesne-dukes",
+    "id": 2184,
+    "mascot": "Dukes",
+    "name": "Duquesne"
+  },
+  "219": {
+    "conference": "Ivy League",
+    "display_name": "Pennsylvania",
+    "full_name": "pennsylvania-quakers",
+    "id": 219,
+    "mascot": "Quakers",
+    "name": "Pennsylvania"
+  },
+  "2193": {
+    "conference": "Southern Conference",
+    "display_name": "East Tennessee State",
+    "full_name": "east-tennessee-state-buccaneers",
+    "id": 2193,
+    "mascot": "Buccaneers",
+    "name": "E Tenn St"
+  },
+  "2197": {
+    "conference": "Ohio Valley",
+    "display_name": "Eastern Illinois",
+    "full_name": "eastern-illinois-panthers",
+    "id": 2197,
+    "mascot": "Panthers",
+    "name": "E Illinois"
+  },
+  "2198": {
+    "conference": "Atlantic Sun",
+    "display_name": "Eastern Kentucky",
+    "full_name": "eastern-kentucky-colonels",
+    "id": 2198,
+    "mascot": "Colonels",
+    "name": "E Kentucky"
+  },
+  "2199": {
+    "conference": "Mid-American",
+    "display_name": "Eastern Michigan",
+    "full_name": "eastern-michigan-eagles",
+    "id": 2199,
+    "mascot": "Eagles",
+    "name": "E Michigan"
+  },
+  "221": {
+    "conference": "ACC",
+    "display_name": "Pittsburgh",
+    "full_name": "pittsburgh-panthers",
+    "id": 221,
+    "mascot": "Panthers",
+    "name": "Pittsburgh"
+  },
+  "2210": {
+    "conference": "Colonial",
+    "display_name": "Elon",
+    "full_name": "elon-phoenix",
+    "id": 2210,
+    "mascot": "Phoenix",
+    "name": "Elon"
+  },
+  "2217": {
+    "conference": "MAAC",
+    "display_name": "Fairfield",
+    "full_name": "fairfield-stags",
+    "id": 2217,
+    "mascot": "Stags",
+    "name": "Fairfield"
+  },
+  "222": {
+    "conference": "Big East",
+    "display_name": "Villanova",
+    "full_name": "villanova-wildcats",
+    "id": 222,
+    "mascot": "Wildcats",
+    "name": "Villanova"
+  },
+  "2226": {
+    "conference": "Conference USA",
+    "display_name": "Florida Atlantic",
+    "full_name": "florida-atlantic-owls",
+    "id": 2226,
+    "mascot": "Owls",
+    "name": "Florida Atl"
+  },
+  "2229": {
+    "conference": "Conference USA",
+    "display_name": "Florida International",
+    "full_name": "florida-international-golden-panthers",
+    "id": 2229,
+    "mascot": "Golden Panthers",
+    "name": "Florida Int"
+  },
+  "2230": {
+    "conference": "Atlantic Ten",
+    "display_name": "Fordham",
+    "full_name": "fordham-rams",
+    "id": 2230,
+    "mascot": "Rams",
+    "name": "Fordham"
+  },
+  "2239": {
+    "conference": "Big West",
+    "display_name": "Cal State Fullerton",
+    "full_name": "cal-state-fullerton-titans",
+    "id": 2239,
+    "mascot": "Titans",
+    "name": "CS Fullerton"
+  },
+  "2241": {
+    "conference": "Big South",
+    "display_name": "Gardner-Webb",
+    "full_name": "gardner-webb-runnin-bulldogs",
+    "id": 2241,
+    "mascot": "Runnin Bulldogs",
+    "name": "Gardner-Webb"
+  },
+  "2244": {
+    "conference": "Atlantic Ten",
+    "display_name": "George Mason",
+    "full_name": "george-mason-patriots",
+    "id": 2244,
+    "mascot": "Patriots",
+    "name": "George Mason"
+  },
+  "2247": {
+    "conference": "Sun Belt",
+    "display_name": "Georgia State",
+    "full_name": "georgia-state-panthers",
+    "id": 2247,
+    "mascot": "Panthers",
+    "name": "Georgia St"
+  },
+  "225": {
+    "conference": "Ivy League",
+    "display_name": "Brown",
+    "full_name": "brown-bears",
+    "id": 225,
+    "mascot": "Bears",
+    "name": "Brown"
+  },
+  "2250": {
+    "conference": "West Coast",
+    "display_name": "Gonzaga",
+    "full_name": "gonzaga-bulldogs",
+    "id": 2250,
+    "mascot": "Bulldogs",
+    "name": "Gonzaga"
+  },
+  "2253": {
+    "conference": "WAC",
+    "display_name": "Grand Canyon",
+    "full_name": "grand-canyon-antelopes",
+    "id": 2253,
+    "mascot": "Antelopes",
+    "name": "Grand Canyon"
+  },
+  "2261": {
+    "conference": "Colonial",
+    "display_name": "Hampton",
+    "full_name": "hampton-pirates",
+    "id": 2261,
+    "mascot": "Pirates",
+    "name": "Hampton"
+  },
+  "227": {
+    "conference": "Atlantic Ten",
+    "display_name": "Rhode Island",
+    "full_name": "rhode-island-rams",
+    "id": 227,
+    "mascot": "Rams",
+    "name": "Rhode Island"
+  },
+  "2272": {
+    "conference": "Big South",
+    "display_name": "High Point",
+    "full_name": "high-point-panthers",
+    "id": 2272,
+    "mascot": "Panthers",
+    "name": "High Point"
+  },
+  "2275": {
+    "conference": "Colonial",
+    "display_name": "Hofstra",
+    "full_name": "hofstra-pride",
+    "id": 2275,
+    "mascot": "Pride",
+    "name": "Hofstra"
+  },
+  "2277": {
+    "conference": "Southland",
+    "display_name": "Houston Christian",
+    "full_name": "houston-baptist-huskies",
+    "id": 2277,
+    "mascot": "Huskies",
+    "name": "Houston Christian"
+  },
+  "228": {
+    "conference": "ACC",
+    "display_name": "Clemson",
+    "full_name": "clemson-tigers",
+    "id": 228,
+    "mascot": "Tigers",
+    "name": "Clemson"
+  },
+  "2287": {
+    "conference": "Missouri Valley",
+    "display_name": "Illinois State",
+    "full_name": "illinois-state-redbirds",
+    "id": 2287,
+    "mascot": "Redbirds",
+    "name": "Illinois St"
+  },
+  "2294": {
+    "conference": "Big Ten",
+    "display_name": "Iowa",
+    "full_name": "iowa-hawkeyes",
+    "id": 2294,
+    "mascot": "Hawkeyes",
+    "name": "Iowa"
+  },
+  "2296": {
+    "conference": "SWAC",
+    "display_name": "Jackson State",
+    "full_name": "jackson-state-tigers",
+    "id": 2296,
+    "mascot": "Tigers",
+    "name": "Jackson St"
+  },
+  "23": {
+    "conference": "Mountain West",
+    "display_name": "San Jose State",
+    "full_name": "san-jose-state-spartans",
+    "id": 23,
+    "mascot": "Spartans",
+    "name": "San Jose St"
+  },
+  "2305": {
+    "conference": "Big XII",
+    "display_name": "Kansas",
+    "full_name": "kansas-jayhawks",
+    "id": 2305,
+    "mascot": "Jayhawks",
+    "name": "Kansas"
+  },
+  "2306": {
+    "conference": "Big XII",
+    "display_name": "Kansas State",
+    "full_name": "kansas-state-wildcats",
+    "id": 2306,
+    "mascot": "Wildcats",
+    "name": "Kansas St"
+  },
+  "2309": {
+    "conference": "Mid-American",
+    "display_name": "Kent State",
+    "full_name": "kent-state-golden-flashes",
+    "id": 2309,
+    "mascot": "Golden Flashes",
+    "name": "Kent St"
+  },
+  "231": {
+    "conference": "Southern Conference",
+    "display_name": "Furman",
+    "full_name": "furman-paladins",
+    "id": 231,
+    "mascot": "Paladins",
+    "name": "Furman"
+  },
+  "232": {
+    "conference": "Colonial",
+    "display_name": "Charleston",
+    "full_name": "charleston-cougars",
+    "id": 232,
+    "mascot": "Cougars",
+    "name": "Charleston"
+  },
+  "2320": {
+    "conference": "Southland",
+    "display_name": "Lamar",
+    "full_name": "lamar-cardinals",
+    "id": 2320,
+    "mascot": "Cardinals",
+    "name": "Lamar"
+  },
+  "2325": {
+    "conference": "Atlantic Ten",
+    "display_name": "La Salle",
+    "full_name": "la-salle-explorers",
+    "id": 2325,
+    "mascot": "Explorers",
+    "name": "La Salle"
+  },
+  "2329": {
+    "conference": "Patriot League",
+    "display_name": "Lehigh",
+    "full_name": "lehigh-mountain-hawks",
+    "id": 2329,
+    "mascot": "Mountain Hawks",
+    "name": "Lehigh"
+  },
+  "233": {
+    "conference": "Summit League",
+    "display_name": "South Dakota",
+    "full_name": "south-dakota-coyotes",
+    "id": 233,
+    "mascot": "Coyotes",
+    "name": "South Dakota"
+  },
+  "2330": {
+    "conference": "Northeast",
+    "display_name": "Le Moyne",
+    "full_name": "le-moyne-dolphins",
+    "id": 2330,
+    "mascot": "Dolphins",
+    "name": "Le Moyne"
+  },
+  "2335": {
+    "conference": "Conference USA",
+    "display_name": "Liberty",
+    "full_name": "liberty-flames",
+    "id": 2335,
+    "mascot": "Flames",
+    "name": "Liberty"
+  },
+  "2344": {
+    "conference": "Big South",
+    "display_name": "Longwood",
+    "full_name": "longwood-lancers",
+    "id": 2344,
+    "mascot": "Lancers",
+    "name": "Longwood"
+  },
+  "2348": {
+    "conference": "Conference USA",
+    "display_name": "Louisiana Tech",
+    "full_name": "louisiana-tech-bulldogs",
+    "id": 2348,
+    "mascot": "Bulldogs",
+    "name": "Louisiana Tech"
+  },
+  "2349": {
+    "conference": "America East",
+    "display_name": "UMass Lowell",
+    "full_name": "massachusetts-lowell-river-hawks",
+    "id": 2349,
+    "mascot": "River Hawks",
+    "name": "UMass Lowell"
+  },
+  "235": {
+    "conference": "American",
+    "display_name": "Memphis",
+    "full_name": "memphis-tigers",
+    "id": 235,
+    "mascot": "Tigers",
+    "name": "Memphis"
+  },
+  "2350": {
+    "conference": "Atlantic Ten",
+    "display_name": "Loyola (IL)",
+    "full_name": "loyola-il-ramblers",
+    "id": 2350,
+    "mascot": "Ramblers",
+    "name": "Loyola (IL)"
+  },
+  "2351": {
+    "conference": "West Coast",
+    "display_name": "Loyola Marymount",
+    "full_name": "loyola-marymount-lions",
+    "id": 2351,
+    "mascot": "Lions",
+    "name": "Loyola Mary"
+  },
+  "2352": {
+    "conference": "Patriot League",
+    "display_name": "Loyola (MD)",
+    "full_name": "loyola-md-greyhounds",
+    "id": 2352,
+    "mascot": "Greyhounds",
+    "name": "Loyola (MD)"
+  },
+  "236": {
+    "conference": "Southern Conference",
+    "display_name": "Chattanooga",
+    "full_name": "chattanooga-mocs",
+    "id": 236,
+    "mascot": "Mocs",
+    "name": "Chattanooga"
+  },
+  "2363": {
+    "conference": "MAAC",
+    "display_name": "Manhattan",
+    "full_name": "manhattan-jaspers",
+    "id": 2363,
+    "mascot": "Jaspers",
+    "name": "Manhattan"
+  },
+  "2368": {
+    "conference": "MAAC",
+    "display_name": "Marist",
+    "full_name": "marist-red-foxes",
+    "id": 2368,
+    "mascot": "Red Foxes",
+    "name": "Marist"
+  },
+  "2377": {
+    "conference": "Southland",
+    "display_name": "McNeese State",
+    "full_name": "mcneese-state-cowboys",
+    "id": 2377,
+    "mascot": "Cowboys",
+    "name": "McNeese St"
+  },
+  "2378": {
+    "conference": "America East",
+    "display_name": "UMBC",
+    "full_name": "umbc-retrievers",
+    "id": 2378,
+    "mascot": "Retrievers",
+    "name": "UMBC"
+  },
+  "2379": {
+    "conference": "MEAC",
+    "display_name": "Maryland-Eastern Shore",
+    "full_name": "maryland-eastern-shore-hawks",
+    "id": 2379,
+    "mascot": "Hawks",
+    "name": "MD-E Shore"
+  },
+  "238": {
+    "conference": "SEC",
+    "display_name": "Vanderbilt",
+    "full_name": "vanderbilt-commodores",
+    "id": 238,
+    "mascot": "Commodores",
+    "name": "Vanderbilt"
+  },
+  "2382": {
+    "conference": "Southern Conference",
+    "display_name": "Mercer",
+    "full_name": "mercer-bears",
+    "id": 2382,
+    "mascot": "Bears",
+    "name": "Mercer"
+  },
+  "2385": {
+    "conference": "Independent",
+    "display_name": "Mercyhurst",
+    "full_name": "mercyhurst-lakers",
+    "id": 2385,
+    "mascot": "Lakers",
+    "name": "Mercyhurst"
+  },
+  "239": {
+    "conference": "Big XII",
+    "display_name": "Baylor",
+    "full_name": "baylor-bears",
+    "id": 239,
+    "mascot": "Bears",
+    "name": "Baylor"
+  },
+  "2390": {
+    "conference": "ACC",
+    "display_name": "Miami (FL)",
+    "full_name": "miami-fl-hurricanes",
+    "id": 2390,
+    "mascot": "Hurricanes",
+    "name": "Miami (FL)"
+  },
+  "2393": {
+    "conference": "Conference USA",
+    "display_name": "Middle Tennessee",
+    "full_name": "middle-tennessee-blue-raiders",
+    "id": 2393,
+    "mascot": "Blue Raiders",
+    "name": "Mid Tennessee"
+  },
+  "24": {
+    "conference": "ACC",
+    "display_name": "Stanford",
+    "full_name": "stanford-cardinal",
+    "id": 24,
+    "mascot": "Cardinal",
+    "name": "Stanford"
+  },
+  "2400": {
+    "conference": "SWAC",
+    "display_name": "Mississippi Valley State",
+    "full_name": "mississippi-valley-state-delta-devils",
+    "id": 2400,
+    "mascot": "Delta Devils",
+    "name": "Miss. Valley St"
+  },
+  "2405": {
+    "conference": "Colonial",
+    "display_name": "Monmouth",
+    "full_name": "monmouth-hawks",
+    "id": 2405,
+    "mascot": "Hawks",
+    "name": "Monmouth"
+  },
+  "2413": {
+    "conference": "Ohio Valley",
+    "display_name": "Morehead State",
+    "full_name": "morehead-state-eagles",
+    "id": 2413,
+    "mascot": "Eagles",
+    "name": "Morehead St"
+  },
+  "2415": {
+    "conference": "MEAC",
+    "display_name": "Morgan State",
+    "full_name": "morgan-state-bears",
+    "id": 2415,
+    "mascot": "Bears",
+    "name": "Morgan St"
+  },
+  "242": {
+    "conference": "Conference USA",
+    "display_name": "Rice",
+    "full_name": "rice-owls",
+    "id": 242,
+    "mascot": "Owls",
+    "name": "Rice"
+  },
+  "2426": {
+    "conference": "Patriot League",
+    "display_name": "Navy",
+    "full_name": "navy-midshipmen",
+    "id": 2426,
+    "mascot": "Midshipmen",
+    "name": "Navy"
+  },
+  "2427": {
+    "conference": "Big South",
+    "display_name": "North Carolina-Asheville",
+    "full_name": "north-carolina-asheville-bulldogs",
+    "id": 2427,
+    "mascot": "Bulldogs",
+    "name": "UNC-Asheville"
+  },
+  "2428": {
+    "conference": "MEAC",
+    "display_name": "North Carolina Central",
+    "full_name": "north-carolina-central-eagles",
+    "id": 2428,
+    "mascot": "Eagles",
+    "name": "N Carolina Cent"
+  },
+  "2429": {
+    "conference": "Conference USA",
+    "display_name": "Charlotte",
+    "full_name": "charlotte-49ers",
+    "id": 2429,
+    "mascot": "49ers",
+    "name": "Charlotte"
+  },
+  "2430": {
+    "conference": "Southern Conference",
+    "display_name": "UNC Greensboro",
+    "full_name": "unc-greensboro-spartans",
+    "id": 2430,
+    "mascot": "Spartans",
+    "name": "UNC Greensboro"
+  },
+  "2433": {
+    "conference": "Sun Belt",
+    "display_name": "Louisiana-Monroe",
+    "full_name": "louisiana-monroe-warhawks",
+    "id": 2433,
+    "mascot": "Warhawks",
+    "name": "LA-Monroe"
+  },
+  "2437": {
+    "conference": "Summit League",
+    "display_name": "Nebraska Omaha",
+    "full_name": "nebraska-omaha-mavericks",
+    "id": 2437,
+    "mascot": "Mavericks",
+    "name": "Nebraska Omaha"
+  },
+  "2439": {
+    "conference": "Mountain West",
+    "display_name": "UNLV",
+    "full_name": "unlv-rebels",
+    "id": 2439,
+    "mascot": "Rebels",
+    "name": "UNLV"
+  },
+  "2440": {
+    "conference": "Mountain West",
+    "display_name": "Nevada",
+    "full_name": "nevada-wolf-pack",
+    "id": 2440,
+    "mascot": "Wolf Pack",
+    "name": "Nevada"
+  },
+  "2443": {
+    "conference": "Southland",
+    "display_name": "New Orleans",
+    "full_name": "new-orleans-privateers",
+    "id": 2443,
+    "mascot": "Privateers",
+    "name": "New Orleans"
+  },
+  "2447": {
+    "conference": "Southland",
+    "display_name": "Nicholls State",
+    "full_name": "nicholls-state-colonels",
+    "id": 2447,
+    "mascot": "Colonels",
+    "name": "Nicholls St"
+  },
+  "2448": {
+    "conference": "Colonial",
+    "display_name": "North Carolina A&T",
+    "full_name": "north-carolina-at-aggies",
+    "id": 2448,
+    "mascot": "Aggies",
+    "name": "N Carolina A&T"
+  },
+  "2449": {
+    "conference": "Summit League",
+    "display_name": "North Dakota State",
+    "full_name": "north-dakota-state-bison",
+    "id": 2449,
+    "mascot": "Bison",
+    "name": "N Dakota St"
+  },
+  "245": {
+    "conference": "SEC",
+    "display_name": "Texas A&M",
+    "full_name": "texas-am-aggies",
+    "id": 245,
+    "mascot": "Aggies",
+    "name": "Texas A&M"
+  },
+  "2450": {
+    "conference": "MEAC",
+    "display_name": "Norfolk State",
+    "full_name": "norfolk-state-spartans",
+    "id": 2450,
+    "mascot": "Spartans",
+    "name": "Norfolk St"
+  },
+  "2453": {
+    "conference": "Atlantic Sun",
+    "display_name": "North Alabama",
+    "full_name": "north-alabama-lions",
+    "id": 2453,
+    "mascot": "Lions",
+    "name": "North Alabama"
+  },
+  "2454": {
+    "conference": "Atlantic Sun",
+    "display_name": "North Florida",
+    "full_name": "north-florida-ospreys",
+    "id": 2454,
+    "mascot": "Osprey",
+    "name": "North Florida"
+  },
+  "2458": {
+    "conference": "Big Sky",
+    "display_name": "Northern Colorado",
+    "full_name": "northern-colorado-bears",
+    "id": 2458,
+    "mascot": "Bears",
+    "name": "N Colorado"
+  },
+  "2459": {
+    "conference": "Mid-American",
+    "display_name": "Northern Illinois",
+    "full_name": "northern-illinois-huskies",
+    "id": 2459,
+    "mascot": "Huskies",
+    "name": "N Illinois"
+  },
+  "2460": {
+    "conference": "Missouri Valley",
+    "display_name": "Northern Iowa",
+    "full_name": "northern-iowa-panthers",
+    "id": 2460,
+    "mascot": "Panthers",
+    "name": "Northern Iowa"
+  },
+  "2463": {
+    "conference": "Big West",
+    "display_name": "Cal State Northridge",
+    "full_name": "cal-state-northridge-matadors",
+    "id": 2463,
+    "mascot": "Matadors",
+    "name": "CS Northridge"
+  },
+  "2464": {
+    "conference": "Big Sky",
+    "display_name": "Northern Arizona",
+    "full_name": "northern-arizona-lumberjacks",
+    "id": 2464,
+    "mascot": "Lumberjacks",
+    "name": "N Arizona"
+  },
+  "2466": {
+    "conference": "Southland",
+    "display_name": "Northwestern State",
+    "full_name": "northwestern-state-demons",
+    "id": 2466,
+    "mascot": "Demons",
+    "name": "Northwestern St"
+  },
+  "2473": {
+    "conference": "Horizon League",
+    "display_name": "Oakland",
+    "full_name": "oakland-golden-grizzlies",
+    "id": 2473,
+    "mascot": "Grizzlies",
+    "name": "Oakland"
+  },
+  "248": {
+    "conference": "Big XII",
+    "display_name": "Houston",
+    "full_name": "houston-cougars",
+    "id": 248,
+    "mascot": "Cougars",
+    "name": "Houston"
+  },
+  "2483": {
+    "conference": "Big Ten",
+    "display_name": "Oregon",
+    "full_name": "oregon-ducks",
+    "id": 2483,
+    "mascot": "Ducks",
+    "name": "Oregon"
+  },
+  "249": {
+    "conference": "Conference USA",
+    "display_name": "North Texas",
+    "full_name": "north-texas-mean-green",
+    "id": 249,
+    "mascot": "Mean Green",
+    "name": "North Texas"
+  },
+  "2492": {
+    "conference": "West Coast",
+    "display_name": "Pepperdine",
+    "full_name": "pepperdine-waves",
+    "id": 2492,
+    "mascot": "Waves",
+    "name": "Pepperdine"
+  },
+  "25": {
+    "conference": "ACC",
+    "display_name": "California",
+    "full_name": "california-golden-bears",
+    "id": 25,
+    "mascot": "Bears",
+    "name": "California"
+  },
+  "250": {
+    "conference": "WAC",
+    "display_name": "Texas-Arlington",
+    "full_name": "texas-arlington-mavericks",
+    "id": 250,
+    "mascot": "Mavericks",
+    "name": "TX-Arlington"
+  },
+  "2501": {
+    "conference": "West Coast",
+    "display_name": "Portland",
+    "full_name": "portland-pilots",
+    "id": 2501,
+    "mascot": "Pilots",
+    "name": "Portland"
+  },
+  "2502": {
+    "conference": "Big Sky",
+    "display_name": "Portland State",
+    "full_name": "portland-state-vikings",
+    "id": 2502,
+    "mascot": "Vikings",
+    "name": "Portland St"
+  },
+  "2504": {
+    "conference": "SWAC",
+    "display_name": "Prairie View A&M",
+    "full_name": "prairie-view-am-panthers",
+    "id": 2504,
+    "mascot": "Panthers",
+    "name": "Prairie View A&M"
+  },
+  "2506": {
+    "conference": "Big South",
+    "display_name": "Presbyterian",
+    "full_name": "presbyterian-blue-hose",
+    "id": 2506,
+    "mascot": "Blue Hose",
+    "name": "Presbyterian"
+  },
+  "2507": {
+    "conference": "Big East",
+    "display_name": "Providence",
+    "full_name": "providence-friars",
+    "id": 2507,
+    "mascot": "Friars",
+    "name": "Providence"
+  },
+  "2509": {
+    "conference": "Big Ten",
+    "display_name": "Purdue",
+    "full_name": "purdue-boilermakers",
+    "id": 2509,
+    "mascot": "Boilermakers",
+    "name": "Purdue"
+  },
+  "251": {
+    "conference": "SEC",
+    "display_name": "Texas",
+    "full_name": "texas-longhorns",
+    "id": 251,
+    "mascot": "Longhorns",
+    "name": "Texas"
+  },
+  "2511": {
+    "conference": "Atlantic Sun",
+    "display_name": "Queens",
+    "full_name": "queens-university-royals",
+    "id": 2511,
+    "mascot": "Royals",
+    "name": "Queens"
+  },
+  "2514": {
+    "conference": "MAAC",
+    "display_name": "Quinnipiac",
+    "full_name": "quinnipiac-bobcats",
+    "id": 2514,
+    "mascot": "Bobcats",
+    "name": "Quinnipiac"
+  },
+  "2515": {
+    "conference": "Big South",
+    "display_name": "Radford",
+    "full_name": "radford-highlanders",
+    "id": 2515,
+    "mascot": "Highlanders",
+    "name": "Radford"
+  },
+  "252": {
+    "conference": "Big XII",
+    "display_name": "BYU",
+    "full_name": "brigham-young-cougars",
+    "id": 252,
+    "mascot": "Cougars",
+    "name": "BYU"
+  },
+  "2520": {
+    "conference": "MAAC",
+    "display_name": "Rider",
+    "full_name": "rider-broncs",
+    "id": 2520,
+    "mascot": "Broncs",
+    "name": "Rider"
+  },
+  "2523": {
+    "conference": "Horizon League",
+    "display_name": "Robert Morris",
+    "full_name": "robert-morris-colonials",
+    "id": 2523,
+    "mascot": "Colonials",
+    "name": "Robert Morris"
+  },
+  "2529": {
+    "conference": "Northeast",
+    "display_name": "Sacred Heart",
+    "full_name": "sacred-heart-pioneers",
+    "id": 2529,
+    "mascot": "Pioneers",
+    "name": "Sacred Heart"
+  },
+  "253": {
+    "conference": "WAC",
+    "display_name": "Southern Utah",
+    "full_name": "southern-utah-thunderbirds",
+    "id": 253,
+    "mascot": "Thunderbirds",
+    "name": "Southern Utah"
+  },
+  "2534": {
+    "conference": "Conference USA",
+    "display_name": "Sam Houston State",
+    "full_name": "sam-houston-state-bearkats",
+    "id": 2534,
+    "mascot": "Bearkats",
+    "name": "Sam Houston St"
+  },
+  "2535": {
+    "conference": "Southern Conference",
+    "display_name": "Samford",
+    "full_name": "samford-bulldogs",
+    "id": 2535,
+    "mascot": "Bulldogs",
+    "name": "Samford"
+  },
+  "2539": {
+    "conference": "West Coast",
+    "display_name": "San Francisco",
+    "full_name": "san-francisco-dons",
+    "id": 2539,
+    "mascot": "Dons",
+    "name": "San Francisco"
+  },
+  "254": {
+    "conference": "Big XII",
+    "display_name": "Utah",
+    "full_name": "utah-utes",
+    "id": 254,
+    "mascot": "Utes",
+    "name": "Utah"
+  },
+  "2540": {
+    "conference": "Big West",
+    "display_name": "UC Santa Barbara",
+    "full_name": "uc-santa-barbara-gauchos",
+    "id": 2540,
+    "mascot": "Gauchos",
+    "name": "UC Santa Barbara"
+  },
+  "2541": {
+    "conference": "West Coast",
+    "display_name": "Santa Clara",
+    "full_name": "santa-clara-broncos",
+    "id": 2541,
+    "mascot": "Broncos",
+    "name": "Santa Clara"
+  },
+  "2545": {
+    "conference": "Southland",
+    "display_name": "Southeastern Louisiana",
+    "full_name": "southeastern-louisiana-lions",
+    "id": 2545,
+    "mascot": "Lions",
+    "name": "SE Louisiana"
+  },
+  "2546": {
+    "conference": "Ohio Valley",
+    "display_name": "Southeast Missouri State",
+    "full_name": "southeast-missouri-state-redhawks",
+    "id": 2546,
+    "mascot": "Redhawks",
+    "name": "SE Missouri St"
+  },
+  "2547": {
+    "conference": "WAC",
+    "display_name": "Seattle",
+    "full_name": "seattle-redhawks",
+    "id": 2547,
+    "mascot": "Redhawks",
+    "name": "Seattle"
+  },
+  "2550": {
+    "conference": "Big East",
+    "display_name": "Seton Hall",
+    "full_name": "seton-hall-pirates",
+    "id": 2550,
+    "mascot": "Pirates",
+    "name": "Seton Hall"
+  },
+  "256": {
+    "conference": "Sun Belt",
+    "display_name": "James Madison",
+    "full_name": "james-madison-dukes",
+    "id": 256,
+    "mascot": "Dukes",
+    "name": "James Madison"
+  },
+  "2561": {
+    "conference": "MAAC",
+    "display_name": "Siena",
+    "full_name": "siena-saints",
+    "id": 2561,
+    "mascot": "Saints",
+    "name": "Siena"
+  },
+  "2565": {
+    "conference": "Ohio Valley",
+    "display_name": "SIU-Edwardsville",
+    "full_name": "siu-edwardsville-cougars",
+    "id": 2565,
+    "mascot": "Cougars",
+    "name": "SIU-Edwardsville"
+  },
+  "2567": {
+    "conference": "American",
+    "display_name": "Southern Methodist",
+    "full_name": "southern-methodist-mustangs",
+    "id": 2567,
+    "mascot": "Mustangs",
+    "name": "S Methodist"
+  },
+  "2569": {
+    "conference": "MEAC",
+    "display_name": "South Carolina State",
+    "full_name": "south-carolina-state-bulldogs",
+    "id": 2569,
+    "mascot": "Bulldogs",
+    "name": "S Carolina St"
+  },
+  "257": {
+    "conference": "Atlantic Ten",
+    "display_name": "Richmond",
+    "full_name": "richmond-spiders",
+    "id": 257,
+    "mascot": "Spiders",
+    "name": "Richmond"
+  },
+  "2571": {
+    "conference": "Summit League",
+    "display_name": "South Dakota State",
+    "full_name": "south-dakota-state-jackrabbits",
+    "id": 2571,
+    "mascot": "Jackrabbits",
+    "name": "S Dakota St"
+  },
+  "2572": {
+    "conference": "Sun Belt",
+    "display_name": "Southern Miss",
+    "full_name": "southern-miss-golden-eagles",
+    "id": 2572,
+    "mascot": "Golden Eagles",
+    "name": "Southern Miss"
+  },
+  "2579": {
+    "conference": "SEC",
+    "display_name": "South Carolina",
+    "full_name": "south-carolina-gamecocks",
+    "id": 2579,
+    "mascot": "Gamecocks",
+    "name": "South Carolina"
+  },
+  "258": {
+    "conference": "ACC",
+    "display_name": "Virginia",
+    "full_name": "virginia-cavaliers",
+    "id": 258,
+    "mascot": "Cavaliers",
+    "name": "Virginia"
+  },
+  "2582": {
+    "conference": "SWAC",
+    "display_name": "Southern University",
+    "full_name": "southern-university-jaguars",
+    "id": 2582,
+    "mascot": "Jaguars",
+    "name": "Southern"
+  },
+  "259": {
+    "conference": "ACC",
+    "display_name": "Virginia Tech",
+    "full_name": "virginia-tech-hokies",
+    "id": 259,
+    "mascot": "Hokies",
+    "name": "Virginia Tech"
+  },
+  "2598": {
+    "conference": "Northeast",
+    "display_name": "St. Francis (PA)",
+    "full_name": "st-francis-pa-red-flash",
+    "id": 2598,
+    "mascot": "Red Flash",
+    "name": "St. Francis (PA)"
+  },
+  "2599": {
+    "conference": "Big East",
+    "display_name": "St. John's",
+    "full_name": "st-john-red-storm",
+    "id": 2599,
+    "mascot": "Red Storm",
+    "name": "St. Johns"
+  },
+  "26": {
+    "conference": "Big Ten",
+    "display_name": "UCLA",
+    "full_name": "ucla-bruins",
+    "id": 26,
+    "mascot": "Bruins",
+    "name": "UCLA"
+  },
+  "2603": {
+    "conference": "Atlantic Ten",
+    "display_name": "Saint Joseph's",
+    "full_name": "saint-joseph-hawks",
+    "id": 2603,
+    "mascot": "Hawks",
+    "name": "Saint Josephs"
+  },
+  "2608": {
+    "conference": "West Coast",
+    "display_name": "Saint Mary's",
+    "full_name": "saint-mary-gaels",
+    "id": 2608,
+    "mascot": "Gaels",
+    "name": "Saint Marys"
+  },
+  "261": {
+    "conference": "America East",
+    "display_name": "Vermont",
+    "full_name": "vermont-catamounts",
+    "id": 261,
+    "mascot": "Catamounts",
+    "name": "Vermont"
+  },
+  "2612": {
+    "conference": "MAAC",
+    "display_name": "St. Peter's",
+    "full_name": "st-peter-peacocks",
+    "id": 2612,
+    "mascot": "Peacocks",
+    "name": "St. Peters"
+  },
+  "2617": {
+    "conference": "Southland",
+    "display_name": "Stephen F. Austin",
+    "full_name": "stephen-f-austin-lumberjacks",
+    "id": 2617,
+    "mascot": "Lumberjacks",
+    "name": "SF Austin"
+  },
+  "2619": {
+    "conference": "Colonial",
+    "display_name": "Stony Brook",
+    "full_name": "stony-brook-seawolves",
+    "id": 2619,
+    "mascot": "Seawolves",
+    "name": "Stony Brook"
+  },
+  "2623": {
+    "conference": "Missouri Valley",
+    "display_name": "Missouri State",
+    "full_name": "missouri-state-bears",
+    "id": 2623,
+    "mascot": "Bears",
+    "name": "Missouri St"
+  },
+  "2627": {
+    "conference": "WAC",
+    "display_name": "Tarleton",
+    "full_name": "tarleton-texans",
+    "id": 2627,
+    "mascot": "Texans",
+    "name": "Tarleton"
+  },
+  "2628": {
+    "conference": "Big XII",
+    "display_name": "TCU",
+    "full_name": "tcu-horned-frogs",
+    "id": 2628,
+    "mascot": "Horned Frogs",
+    "name": "TCU"
+  },
+  "2630": {
+    "conference": "Ohio Valley",
+    "display_name": "Tennessee-Martin",
+    "full_name": "tennessee-martin-skyhawks",
+    "id": 2630,
+    "mascot": "Skyhawks",
+    "name": "Tenn-Martin"
+  },
+  "2633": {
+    "conference": "SEC",
+    "display_name": "Tennessee",
+    "full_name": "tennessee-volunteers",
+    "id": 2633,
+    "mascot": "Volunteers",
+    "name": "Tennessee"
+  },
+  "2634": {
+    "conference": "Ohio Valley",
+    "display_name": "Tennessee State",
+    "full_name": "tennessee-state-tigers",
+    "id": 2634,
+    "mascot": "Tigers",
+    "name": "Tennessee St"
+  },
+  "2635": {
+    "conference": "Ohio Valley",
+    "display_name": "Tennessee Tech",
+    "full_name": "tennessee-tech-golden-eagles",
+    "id": 2635,
+    "mascot": "Golden Eagles",
+    "name": "Tennessee Tech"
+  },
+  "2636": {
+    "conference": "Conference USA",
+    "display_name": "UT-San Antonio",
+    "full_name": "ut-san-antonio-roadrunners",
+    "id": 2636,
+    "mascot": "Roadrunners",
+    "name": "UTSA"
+  },
+  "2638": {
+    "conference": "Conference USA",
+    "display_name": "UTEP",
+    "full_name": "utep-miners",
+    "id": 2638,
+    "mascot": "Miners",
+    "name": "UTEP"
+  },
+  "264": {
+    "conference": "Big Ten",
+    "display_name": "Washington",
+    "full_name": "washington-huskies",
+    "id": 264,
+    "mascot": "Huskies",
+    "name": "Washington"
+  },
+  "2640": {
+    "conference": "SWAC",
+    "display_name": "Texas Southern",
+    "full_name": "texas-southern-tigers",
+    "id": 2640,
+    "mascot": "Tigers",
+    "name": "Texas Southern"
+  },
+  "2641": {
+    "conference": "Big XII",
+    "display_name": "Texas Tech",
+    "full_name": "texas-tech-red-raiders",
+    "id": 2641,
+    "mascot": "Red Raiders",
+    "name": "Texas Tech"
+  },
+  "2643": {
+    "conference": "Southern Conference",
+    "display_name": "Citadel",
+    "full_name": "citadel-bulldogs",
+    "id": 2643,
+    "mascot": "Bulldogs",
+    "name": "Citadel"
+  },
+  "2649": {
+    "conference": "Mid-American",
+    "display_name": "Toledo",
+    "full_name": "toledo-rockets",
+    "id": 2649,
+    "mascot": "Rockets",
+    "name": "Toledo"
+  },
+  "265": {
+    "conference": "West Coast",
+    "display_name": "Washington State",
+    "full_name": "washington-state-cougars",
+    "id": 265,
+    "mascot": "Cougars",
+    "name": "Washington St"
+  },
+  "2653": {
+    "conference": "Sun Belt",
+    "display_name": "Troy",
+    "full_name": "troy-trojans",
+    "id": 2653,
+    "mascot": "Trojans",
+    "name": "Troy"
+  },
+  "2655": {
+    "conference": "American",
+    "display_name": "Tulane",
+    "full_name": "tulane-green-wave",
+    "id": 2655,
+    "mascot": "Green Wave",
+    "name": "Tulane"
+  },
+  "2670": {
+    "conference": "Atlantic Ten",
+    "display_name": "Virginia Commonwealth",
+    "full_name": "virginia-commonwealth-rams",
+    "id": 2670,
+    "mascot": "Rams",
+    "name": "VCU"
+  },
+  "2674": {
+    "conference": "Missouri Valley",
+    "display_name": "Valparaiso",
+    "full_name": "valparaiso-crusaders",
+    "id": 2674,
+    "mascot": "Beacons",
+    "name": "Valparaiso"
+  },
+  "2678": {
+    "conference": "Southern Conference",
+    "display_name": "Virginia Military",
+    "full_name": "virginia-military-keydets",
+    "id": 2678,
+    "mascot": "Keydets",
+    "name": "Virginia Military"
+  },
+  "2681": {
+    "conference": "Northeast",
+    "display_name": "Wagner",
+    "full_name": "wagner-seahawks",
+    "id": 2681,
+    "mascot": "Seahawks",
+    "name": "Wagner"
+  },
+  "269": {
+    "conference": "Big East",
+    "display_name": "Marquette",
+    "full_name": "marquette-golden-eagles",
+    "id": 269,
+    "mascot": "Golden Eagles",
+    "name": "Marquette"
+  },
+  "2692": {
+    "conference": "Big Sky",
+    "display_name": "Weber State",
+    "full_name": "weber-state-wildcats",
+    "id": 2692,
+    "mascot": "Wildcats",
+    "name": "Weber St"
+  },
+  "2698": {
+    "conference": "Atlantic Sun",
+    "display_name": "West Georgia",
+    "full_name": "west-georgia-wolves",
+    "id": 2698,
+    "mascot": "Wolves",
+    "name": "West Georgia"
+  },
+  "27": {
+    "conference": "Big West",
+    "display_name": "UC Riverside",
+    "full_name": "uc-riverside-highlanders",
+    "id": 27,
+    "mascot": "Highlanders",
+    "name": "UC Riverside"
+  },
+  "270": {
+    "conference": "Horizon League",
+    "display_name": "Milwaukee",
+    "full_name": "milwaukee-panthers",
+    "id": 270,
+    "mascot": "Panthers",
+    "name": "Milwaukee"
+  },
+  "2710": {
+    "conference": "Ohio Valley",
+    "display_name": "Western Illinois",
+    "full_name": "western-illinois-leathernecks",
+    "id": 2710,
+    "mascot": "Leathernecks",
+    "name": "W Illinois"
+  },
+  "2711": {
+    "conference": "Mid-American",
+    "display_name": "Western Michigan",
+    "full_name": "western-michigan-broncos",
+    "id": 2711,
+    "mascot": "Broncos",
+    "name": "W Michigan"
+  },
+  "2717": {
+    "conference": "Southern Conference",
+    "display_name": "Western Carolina",
+    "full_name": "western-carolina-catamounts",
+    "id": 2717,
+    "mascot": "Catamounts",
+    "name": "W Carolina"
+  },
+  "2724": {
+    "conference": "American",
+    "display_name": "Wichita State",
+    "full_name": "wichita-state-shockers",
+    "id": 2724,
+    "mascot": "Shockers",
+    "name": "Wichita St"
+  },
+  "2729": {
+    "conference": "Colonial",
+    "display_name": "William & Mary",
+    "full_name": "william-mary-tribe",
+    "id": 2729,
+    "mascot": "Tribe",
+    "name": "William & Mary"
+  },
+  "2737": {
+    "conference": "Big South",
+    "display_name": "Winthrop",
+    "full_name": "winthrop-eagles",
+    "id": 2737,
+    "mascot": "Eagles",
+    "name": "Winthrop"
+  },
+  "2739": {
+    "conference": "Horizon League",
+    "display_name": "Green Bay",
+    "full_name": "green-bay-phoenix",
+    "id": 2739,
+    "mascot": "Phoenix",
+    "name": "Green Bay"
+  },
+  "2747": {
+    "conference": "Southern Conference",
+    "display_name": "Wofford",
+    "full_name": "wofford-terriers",
+    "id": 2747,
+    "mascot": "Terriers",
+    "name": "Wofford"
+  },
+  "275": {
+    "conference": "Big Ten",
+    "display_name": "Wisconsin",
+    "full_name": "wisconsin-badgers",
+    "id": 275,
+    "mascot": "Badgers",
+    "name": "Wisconsin"
+  },
+  "2750": {
+    "conference": "Horizon League",
+    "display_name": "Wright State",
+    "full_name": "wright-state-raiders",
+    "id": 2750,
+    "mascot": "Raiders",
+    "name": "Wright St"
+  },
+  "2751": {
+    "conference": "Mountain West",
+    "display_name": "Wyoming",
+    "full_name": "wyoming-cowboys",
+    "id": 2751,
+    "mascot": "Cowboys",
+    "name": "Wyoming"
+  },
+  "2752": {
+    "conference": "Big East",
+    "display_name": "Xavier",
+    "full_name": "xavier-musketeers",
+    "id": 2752,
+    "mascot": "Musketeers",
+    "name": "Xavier"
+  },
+  "2754": {
+    "conference": "Horizon League",
+    "display_name": "Youngstown State",
+    "full_name": "youngstown-state-penguins",
+    "id": 2754,
+    "mascot": "Penguins",
+    "name": "Youngstown St"
+  },
+  "2755": {
+    "conference": "SWAC",
+    "display_name": "Grambling State",
+    "full_name": "grambling-state-tigers",
+    "id": 2755,
+    "mascot": "Tigers",
+    "name": "Grambling St"
+  },
+  "276": {
+    "conference": "Sun Belt",
+    "display_name": "Marshall",
+    "full_name": "marshall-thundering-herd",
+    "id": 276,
+    "mascot": "Thundering Herd",
+    "name": "Marshall"
+  },
+  "277": {
+    "conference": "Big XII",
+    "display_name": "West Virginia",
+    "full_name": "west-virginia-mountaineers",
+    "id": 277,
+    "mascot": "Mountaineers",
+    "name": "West Virginia"
+  },
+  "2771": {
+    "conference": "Northeast",
+    "display_name": "Merrimack",
+    "full_name": "merrimack-warriors",
+    "id": 2771,
+    "mascot": "Warriors",
+    "name": "Merrimack"
+  },
+  "278": {
+    "conference": "Mountain West",
+    "display_name": "Fresno State",
+    "full_name": "fresno-state-bulldogs",
+    "id": 278,
+    "mascot": "Bulldogs",
+    "name": "Fresno St"
+  },
+  "279": {
+    "conference": "West Coast",
+    "display_name": "Pacific",
+    "full_name": "pacific-tigers",
+    "id": 279,
+    "mascot": "Tigers",
+    "name": "Pacific"
+  },
+  "28": {
+    "conference": "Big West",
+    "display_name": "UC San Diego",
+    "full_name": "uc-san-diego-tritons",
+    "id": 28,
+    "mascot": "Tritons",
+    "name": "UC San Diego"
+  },
+  "2803": {
+    "conference": "America East",
+    "display_name": "Bryant University",
+    "full_name": "bryant-university-bulldogs",
+    "id": 2803,
+    "mascot": "Bulldogs",
+    "name": "Bryant U"
+  },
+  "2815": {
+    "conference": "Ohio Valley",
+    "display_name": "Lindenwood",
+    "full_name": "lindenwood-lions",
+    "id": 2815,
+    "mascot": "Lions",
+    "name": "Lindenwood"
+  },
+  "282": {
+    "conference": "Missouri Valley",
+    "display_name": "Indiana State",
+    "full_name": "indiana-state-sycamores",
+    "id": 282,
+    "mascot": "Sycamores",
+    "name": "Indiana St"
+  },
+  "2837": {
+    "conference": "Southland",
+    "display_name": "Texas A&M-Commerce",
+    "full_name": "texas-am-commerce-lions",
+    "id": 2837,
+    "mascot": "Lions",
+    "name": "Texas A&M-Commerce"
+  },
+  "284": {
+    "conference": "Northeast",
+    "display_name": "Stonehill",
+    "full_name": "stonehill-skyhawks",
+    "id": 284,
+    "mascot": "Skyhawks",
+    "name": "Stonehill"
+  },
+  "2856": {
+    "conference": "WAC",
+    "display_name": "Cal Baptist",
+    "full_name": "cal-baptist-lancers",
+    "id": 2856,
+    "mascot": "Lancers",
+    "name": "Cal Baptist"
+  },
+  "2870": {
+    "conference": "Horizon League",
+    "display_name": "IPFW",
+    "full_name": "ipfw-mastodons",
+    "id": 2870,
+    "mascot": "Mastadons",
+    "name": "IPFW"
+  },
+  "288": {
+    "conference": "Atlantic Sun",
+    "display_name": "Lipscomb",
+    "full_name": "lipscomb-bisons",
+    "id": 288,
+    "mascot": "Bisons",
+    "name": "Lipscomb"
+  },
+  "2885": {
+    "conference": "America East",
+    "display_name": "N.J.I.T.",
+    "full_name": "njit-highlanders",
+    "id": 2885,
+    "mascot": "Highlanders",
+    "name": "N.J.I.T."
+  },
+  "290": {
+    "conference": "Sun Belt",
+    "display_name": "Georgia Southern",
+    "full_name": "georgia-southern-eagles",
+    "id": 290,
+    "mascot": "Eagles",
+    "name": "Georgia South"
+  },
+  "2900": {
+    "conference": "Summit League",
+    "display_name": "St Thomas",
+    "full_name": "st-thomas---minnesota-tommies",
+    "id": 2900,
+    "mascot": "Tommies",
+    "name": "St Thomas"
+  },
+  "2908": {
+    "conference": "Big South",
+    "display_name": "USC Upstate",
+    "full_name": "usc-upstate-spartans",
+    "id": 2908,
+    "mascot": "Spartans",
+    "name": "USC Upstate"
+  },
+  "2916": {
+    "conference": "Southland",
+    "display_name": "Incarnate Word",
+    "full_name": "incarnate-word-cardinals",
+    "id": 2916,
+    "mascot": "Cardinals",
+    "name": "Incarnate Word"
+  },
+  "292": {
+    "conference": "WAC",
+    "display_name": "UT-Rio Grande",
+    "full_name": "ut-rio-grande-valley-vaqueros",
+    "id": 292,
+    "mascot": "Vaqueros",
+    "name": "UT-Rio Grande"
+  },
+  "2934": {
+    "conference": "Big West",
+    "display_name": "Cal State Bakersfield",
+    "full_name": "cal-state-bakersfield-roadrunners",
+    "id": 2934,
+    "mascot": "Roadrunners",
+    "name": "CS Bakersfield"
+  },
+  "294": {
+    "conference": "Atlantic Sun",
+    "display_name": "Jacksonville",
+    "full_name": "jacksonville-dolphins",
+    "id": 294,
+    "mascot": "Dolphins",
+    "name": "Jacksonville"
+  },
+  "295": {
+    "conference": "Sun Belt",
+    "display_name": "Old Dominion",
+    "full_name": "old-dominion-monarchs",
+    "id": 295,
+    "mascot": "Monarchs",
+    "name": "Old Dominion"
+  },
+  "299": {
+    "conference": "Big West",
+    "display_name": "Long Beach State",
+    "full_name": "long-beach-state-49ers",
+    "id": 299,
+    "mascot": "49ers",
+    "name": "Long Beach St"
+  },
+  "30": {
+    "conference": "Big Ten",
+    "display_name": "USC",
+    "full_name": "usc-trojans",
+    "id": 30,
+    "mascot": "Trojans",
+    "name": "USC"
+  },
+  "300": {
+    "conference": "Big West",
+    "display_name": "UC Irvine",
+    "full_name": "uc-irvine-anteaters",
+    "id": 300,
+    "mascot": "Anteaters",
+    "name": "UC Irvine"
+  },
+  "301": {
+    "conference": "West Coast",
+    "display_name": "San Diego",
+    "full_name": "san-diego-toreros",
+    "id": 301,
+    "mascot": "Toreros",
+    "name": "San Diego"
+  },
+  "302": {
+    "conference": "Big West",
+    "display_name": "UC Davis",
+    "full_name": "uc-davis-aggies",
+    "id": 302,
+    "mascot": "Aggies",
+    "name": "UC Davis"
+  },
+  "304": {
+    "conference": "Big Sky",
+    "display_name": "Idaho State",
+    "full_name": "idaho-state-bengals",
+    "id": 304,
+    "mascot": "Bengals",
+    "name": "Idaho St"
+  },
+  "305": {
+    "conference": "Big East",
+    "display_name": "DePaul",
+    "full_name": "depaul-blue-demons",
+    "id": 305,
+    "mascot": "Blue Demons",
+    "name": "DePaul"
+  },
+  "3084": {
+    "conference": "WAC",
+    "display_name": "Utah Valley",
+    "full_name": "utah-valley-wolverines",
+    "id": 3084,
+    "mascot": "Wolverines",
+    "name": "Utah Valley"
+  },
+  "309": {
+    "conference": "Sun Belt",
+    "display_name": "Louisiana-Lafayette",
+    "full_name": "louisiana-lafayette-ragin-cajuns",
+    "id": 309,
+    "mascot": "Ragin Cajuns",
+    "name": "LA-Lafayette"
+  },
+  "3101": {
+    "conference": "WAC",
+    "display_name": "Utah Tech",
+    "full_name": "utah-tech-trailblazers",
+    "id": 3101,
+    "mascot": "Trailblazers",
+    "name": "Utah Tech"
+  },
+  "311": {
+    "conference": "America East",
+    "display_name": "Maine",
+    "full_name": "maine-black-bears",
+    "id": 311,
+    "mascot": "Black Bears",
+    "name": "Maine"
+  },
+  "314": {
+    "conference": "MAAC",
+    "display_name": "Iona",
+    "full_name": "iona-gaels",
+    "id": 314,
+    "mascot": "Gaels",
+    "name": "Iona"
+  },
+  "315": {
+    "conference": "MAAC",
+    "display_name": "Niagara",
+    "full_name": "niagara-purple-eagles",
+    "id": 315,
+    "mascot": "Eagles",
+    "name": "Niagara"
+  },
+  "322": {
+    "conference": "Patriot League",
+    "display_name": "Lafayette",
+    "full_name": "lafayette-leopards",
+    "id": 322,
+    "mascot": "Leopards",
+    "name": "Lafayette"
+  },
+  "324": {
+    "conference": "Sun Belt",
+    "display_name": "Coastal Carolina",
+    "full_name": "coastal-carolina-chanticleers",
+    "id": 324,
+    "mascot": "Chanticleers",
+    "name": "Coast Carolina"
+  },
+  "325": {
+    "conference": "Horizon League",
+    "display_name": "Cleveland State",
+    "full_name": "cleveland-state-vikings",
+    "id": 325,
+    "mascot": "Vikings",
+    "name": "Cleveland St"
+  },
+  "326": {
+    "conference": "Sun Belt",
+    "display_name": "Texas State",
+    "full_name": "texas-state-bobcats",
+    "id": 326,
+    "mascot": "Bobcats",
+    "name": "Texas St"
+  },
+  "328": {
+    "conference": "Mountain West",
+    "display_name": "Utah State",
+    "full_name": "utah-state-aggies",
+    "id": 328,
+    "mascot": "Aggies",
+    "name": "Utah St"
+  },
+  "331": {
+    "conference": "Big Sky",
+    "display_name": "Eastern Washington",
+    "full_name": "eastern-washington-eagles",
+    "id": 331,
+    "mascot": "Eagles",
+    "name": "E Washington"
+  },
+  "333": {
+    "conference": "SEC",
+    "display_name": "Alabama",
+    "full_name": "alabama-crimson-tide",
+    "id": 333,
+    "mascot": "Crimson Tide",
+    "name": "Alabama"
+  },
+  "338": {
+    "conference": "Atlantic Sun",
+    "display_name": "Kennesaw State",
+    "full_name": "kennesaw-state-owls",
+    "id": 338,
+    "mascot": "Owls",
+    "name": "Kennesaw St"
+  },
+  "339": {
+    "conference": "Missouri Valley",
+    "display_name": "Evansville",
+    "full_name": "evansville-aces",
+    "id": 339,
+    "mascot": "Aces",
+    "name": "Evansville"
+  },
+  "344": {
+    "conference": "SEC",
+    "display_name": "Mississippi State",
+    "full_name": "mississippi-state-bulldogs",
+    "id": 344,
+    "mascot": "Bulldogs",
+    "name": "Miss. St"
+  },
+  "349": {
+    "conference": "Patriot League",
+    "display_name": "Army",
+    "full_name": "army-black-knights",
+    "id": 349,
+    "mascot": "Black Knights",
+    "name": "Army"
+  },
+  "350": {
+    "conference": "Colonial",
+    "display_name": "North Carolina-Wilmington",
+    "full_name": "north-carolina-wilmington-seahawks",
+    "id": 350,
+    "mascot": "Seahawks",
+    "name": "UNC-Wilmington"
+  },
+  "356": {
+    "conference": "Big Ten",
+    "display_name": "Illinois",
+    "full_name": "illinois-fighting-illini",
+    "id": 356,
+    "mascot": "Fighting Illini",
+    "name": "Illinois"
+  },
+  "357": {
+    "conference": "Southland",
+    "display_name": "Texas A&M-CC",
+    "full_name": "texas-am-cc-islanders",
+    "id": 357,
+    "mascot": "Islanders",
+    "name": "Texas A&M-CC"
+  },
+  "36": {
+    "conference": "Mountain West",
+    "display_name": "Colorado State",
+    "full_name": "colorado-state-rams",
+    "id": 36,
+    "mascot": "Rams",
+    "name": "Colorado St"
+  },
+  "38": {
+    "conference": "Big XII",
+    "display_name": "Colorado",
+    "full_name": "colorado-buffaloes",
+    "id": 38,
+    "mascot": "Buffaloes",
+    "name": "Colorado"
+  },
+  "399": {
+    "conference": "America East",
+    "display_name": "Albany",
+    "full_name": "albany-great-danes",
+    "id": 399,
+    "mascot": "Danes",
+    "name": "Albany"
+  },
+  "41": {
+    "conference": "Big East",
+    "display_name": "Connecticut",
+    "full_name": "connecticut-huskies",
+    "id": 41,
+    "mascot": "Huskies",
+    "name": "Connecticut"
+  },
+  "43": {
+    "conference": "Ivy League",
+    "display_name": "Yale",
+    "full_name": "yale-bulldogs",
+    "id": 43,
+    "mascot": "Bulldogs",
+    "name": "Yale"
+  },
+  "44": {
+    "conference": "Patriot League",
+    "display_name": "American U",
+    "full_name": "american-university-eagles",
+    "id": 44,
+    "mascot": "Eagles",
+    "name": "American U"
+  },
+  "45": {
+    "conference": "Atlantic Ten",
+    "display_name": "George Washington",
+    "full_name": "george-washington-colonials",
+    "id": 45,
+    "mascot": "Colonials",
+    "name": "G. Washington"
+  },
+  "46": {
+    "conference": "Big East",
+    "display_name": "Georgetown",
+    "full_name": "georgetown-hoyas",
+    "id": 46,
+    "mascot": "Hoyas",
+    "name": "Georgetown"
+  },
+  "47": {
+    "conference": "MEAC",
+    "display_name": "Howard",
+    "full_name": "howard-bison",
+    "id": 47,
+    "mascot": "Bison",
+    "name": "Howard"
+  },
+  "48": {
+    "conference": "Colonial",
+    "display_name": "Delaware",
+    "full_name": "delaware-fightin-blue-hens",
+    "id": 48,
+    "mascot": "Fightin Blue Hens",
+    "name": "Delaware"
+  },
+  "5": {
+    "conference": "Conference USA",
+    "display_name": "UAB",
+    "full_name": "uab-blazers",
+    "id": 5,
+    "mascot": "Blazers",
+    "name": "UAB"
+  },
+  "50": {
+    "conference": "SWAC",
+    "display_name": "Florida A&M",
+    "full_name": "florida-am-rattlers",
+    "id": 50,
+    "mascot": "Rattlers",
+    "name": "Florida A&M"
+  },
+  "52": {
+    "conference": "ACC",
+    "display_name": "Florida State",
+    "full_name": "florida-state-seminoles",
+    "id": 52,
+    "mascot": "Seminoles",
+    "name": "Florida St"
+  },
+  "526": {
+    "conference": "Atlantic Sun",
+    "display_name": "Florida Gulf Coast",
+    "full_name": "florida-gulf-coast-eagles",
+    "id": 526,
+    "mascot": "Eagles",
+    "name": "FLA Gulf Coast"
+  },
+  "55": {
+    "conference": "Conference USA",
+    "display_name": "Jacksonville State",
+    "full_name": "jacksonville-state-gamecocks",
+    "id": 55,
+    "mascot": "Gamecocks",
+    "name": "Jacksonville St"
+  },
+  "56": {
+    "conference": "Atlantic Sun",
+    "display_name": "Stetson",
+    "full_name": "stetson-hatters",
+    "id": 56,
+    "mascot": "Hatters",
+    "name": "Stetson"
+  },
+  "57": {
+    "conference": "SEC",
+    "display_name": "Florida",
+    "full_name": "florida-gators",
+    "id": 57,
+    "mascot": "Gators",
+    "name": "Florida"
+  },
+  "58": {
+    "conference": "American",
+    "display_name": "South Florida",
+    "full_name": "south-florida-bulls",
+    "id": 58,
+    "mascot": "Bulls",
+    "name": "South Florida"
+  },
+  "59": {
+    "conference": "ACC",
+    "display_name": "Georgia Tech",
+    "full_name": "georgia-tech-yellow-jackets",
+    "id": 59,
+    "mascot": "Yellow Jackets",
+    "name": "Georgia Tech"
+  },
+  "6": {
+    "conference": "Sun Belt",
+    "display_name": "South Alabama",
+    "full_name": "south-alabama-jaguars",
+    "id": 6,
+    "mascot": "Jaguars",
+    "name": "South Alabama"
+  },
+  "61": {
+    "conference": "SEC",
+    "display_name": "Georgia",
+    "full_name": "georgia-bulldogs",
+    "id": 61,
+    "mascot": "Bulldogs",
+    "name": "Georgia"
+  },
+  "62": {
+    "conference": "Big West",
+    "display_name": "Hawaii",
+    "full_name": "hawaii-warriors",
+    "id": 62,
+    "mascot": "Warriors",
+    "name": "Hawaii"
+  },
+  "66": {
+    "conference": "Big XII",
+    "display_name": "Iowa State",
+    "full_name": "iowa-state-cyclones",
+    "id": 66,
+    "mascot": "Cyclones",
+    "name": "Iowa St"
+  },
+  "68": {
+    "conference": "Mountain West",
+    "display_name": "Boise State",
+    "full_name": "boise-state-broncos",
+    "id": 68,
+    "mascot": "Broncos",
+    "name": "Boise St"
+  },
+  "70": {
+    "conference": "Big Sky",
+    "display_name": "Idaho",
+    "full_name": "idaho-vandals",
+    "id": 70,
+    "mascot": "Vandals",
+    "name": "Idaho"
+  },
+  "71": {
+    "conference": "Missouri Valley",
+    "display_name": "Bradley",
+    "full_name": "bradley-braves",
+    "id": 71,
+    "mascot": "Braves",
+    "name": "Bradley"
+  },
+  "77": {
+    "conference": "Big Ten",
+    "display_name": "Northwestern",
+    "full_name": "northwestern-wildcats",
+    "id": 77,
+    "mascot": "Wildcats",
+    "name": "Northwestern"
+  },
+  "79": {
+    "conference": "Missouri Valley",
+    "display_name": "Southern Illinois",
+    "full_name": "southern-illinois-salukis",
+    "id": 79,
+    "mascot": "Salukis",
+    "name": "S Illinois"
+  },
+  "8": {
+    "conference": "SEC",
+    "display_name": "Arkansas",
+    "full_name": "arkansas-razorbacks",
+    "id": 8,
+    "mascot": "Razorbacks",
+    "name": "Arkansas"
+  },
+  "82": {
+    "conference": "Missouri Valley",
+    "display_name": "Illinois-Chicago",
+    "full_name": "illinois-chicago-flames",
+    "id": 82,
+    "mascot": "Flames",
+    "name": "Illinois-Chicago"
+  },
+  "84": {
+    "conference": "Big Ten",
+    "display_name": "Indiana",
+    "full_name": "indiana-hoosiers",
+    "id": 84,
+    "mascot": "Hoosiers",
+    "name": "Indiana"
+  },
+  "85": {
+    "conference": "Horizon League",
+    "display_name": "IU Indianapolis",
+    "full_name": "iu-indianapolis-jaguars",
+    "id": 85,
+    "mascot": "Jaguars",
+    "name": "IU Indianapolis"
+  },
+  "87": {
+    "conference": "ACC",
+    "display_name": "Notre Dame",
+    "full_name": "notre-dame-fighting-irish",
+    "id": 87,
+    "mascot": "Fighting Irish",
+    "name": "Notre Dame"
+  },
+  "88": {
+    "conference": "Ohio Valley",
+    "display_name": "Southern Indiana",
+    "full_name": "southern-indiana-screaming-eagles",
+    "id": 88,
+    "mascot": "Screaming Eagles",
+    "name": "Southern Indiana"
+  },
+  "9": {
+    "conference": "Big XII",
+    "display_name": "Arizona State",
+    "full_name": "arizona-state-sun-devils",
+    "id": 9,
+    "mascot": "Sun Devils",
+    "name": "Arizona St"
+  },
+  "91": {
+    "conference": "Atlantic Sun",
+    "display_name": "Bellarmine",
+    "full_name": "bellarmine-knights",
+    "id": 91,
+    "mascot": "Knights",
+    "name": "Bellarmine"
+  },
+  "93": {
+    "conference": "Missouri Valley",
+    "display_name": "Murray State",
+    "full_name": "murray-state-racers",
+    "id": 93,
+    "mascot": "Racers",
+    "name": "Murray St"
+  },
+  "94": {
+    "conference": "Horizon League",
+    "display_name": "Northern Kentucky",
+    "full_name": "northern-kentucky-norse",
+    "id": 94,
+    "mascot": "Norse",
+    "name": "N Kentucky"
+  },
+  "96": {
+    "conference": "SEC",
+    "display_name": "Kentucky",
+    "full_name": "kentucky-wildcats",
+    "id": 96,
+    "mascot": "Wildcats",
+    "name": "Kentucky"
+  },
+  "97": {
+    "conference": "ACC",
+    "display_name": "Louisville",
+    "full_name": "louisville-cardinals",
+    "id": 97,
+    "mascot": "Cardinals",
+    "name": "Louisville"
+  },
+  "98": {
+    "conference": "Conference USA",
+    "display_name": "Western Kentucky",
+    "full_name": "western-kentucky-hilltoppers",
+    "id": 98,
+    "mascot": "Hilltoppers",
+    "name": "W Kentucky"
+  },
+  "99": {
+    "conference": "SEC",
+    "display_name": "LSU",
+    "full_name": "lsu-tigers",
+    "id": 99,
+    "mascot": "Tigers",
+    "name": "LSU"
+  }
+}
