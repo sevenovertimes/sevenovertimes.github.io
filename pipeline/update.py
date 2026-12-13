@@ -83,16 +83,15 @@ def main():
         compute_season(season, models, export_game_charts=not args.no_charts, as_of_date=min(today, s_end))
 
     elif effective_mode == "daily":
-        # Check last 7 days + next 7 days, refresh D1 team/conference roster
-        dates = [today + datetime.timedelta(days=d) for d in range(-7, 8)]
-        dates = [d for d in dates if s_start <= d <= s_end]
+        # Check last 7 days + full remaining season schedule (scoreboard-only for future dates, ~5s!)
+        start_d = max(s_start, today - datetime.timedelta(days=7))
+        dates = _date_range(start_d, s_end)
         sync_dates(season, dates, fetch_summaries=True, max_workers=args.workers, refresh_teams=True)
         compute_season(season, models, export_game_charts=not args.no_charts, as_of_date=min(today, s_end))
 
     elif effective_mode == "backfill":
-        # Full season scan from Nov 1 up to min(today + 7, Apr 15)
-        upper = min(s_end, today + datetime.timedelta(days=7))
-        dates = _date_range(s_start, upper)
+        # Full season scan from Nov 1 through end of season (includes full upcoming schedule)
+        dates = _date_range(s_start, s_end)
         sync_dates(season, dates, fetch_summaries=True, max_workers=args.workers, refresh_teams=True)
         as_of = min(today, s_end)
         compute_season(season, models, export_game_charts=not args.no_charts, as_of_date=as_of)

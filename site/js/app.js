@@ -4,16 +4,25 @@
 
   const POWER_CONFS = new Set(["ACC", "Big XII", "Big East", "Big Ten", "SEC", "Pac-12"]);
 
+  // Feature flags: flip to `true` in February/March to show these pages in top navigation.
+  // (Pages can also be previewed anytime via #tourney and #bracketology.)
+  const FEATURES = {
+    tourneyCentral: false,
+    bracketology: false,
+  };
+
   const state = {
     manifest: null,
     daily: null,
     seasonCache: new Map(), // season -> full season JSON
     modelCache: {},         // wp_no_group, wp_matchup_group, prediction_model
+    schoolMeta: null,       // data/school_metadata.json
+    tourneyHistory: null,   // data/tourney_history.json
     currentSeason: null,
     charts: [],             // active Chart.js instances to clean up on navigation
     rankFilter: { search: "", conf: "", pill: "all", sortKey: "rank", sortDir: "asc" },
     statsFilter: { search: "", conf: "", sortKey: "off_eff", sortDir: "desc" },
-    playerFilter: { search: "", conf: "", sortKey: "rank", sortDir: "asc" },
+    playerFilter: { search: "", conf: "", yr: "", sortKey: "rank", sortDir: "asc" },
     confSort: { sortKey: "rank", sortDir: "asc" },
     toolTab: "simulator",
   };
@@ -73,6 +82,18 @@
     const data = await fetchJson(`data/model/${name}.json`);
     state.modelCache[name] = data;
     return data;
+  }
+
+  async function getSchoolMeta() {
+    if (state.schoolMeta) return state.schoolMeta;
+    state.schoolMeta = await fetchJson("data/school_metadata.json").catch(() => ({}));
+    return state.schoolMeta;
+  }
+
+  async function getTourneyHistory() {
+    if (state.tourneyHistory) return state.tourneyHistory;
+    state.tourneyHistory = await fetchJson("data/tourney_history.json").catch(() => ({}));
+    return state.tourneyHistory;
   }
 
   function teamLink(teamName, teamId, season, logo) {
@@ -465,7 +486,11 @@
   async function renderTeam(seasonParam, teamParam) {
     setActiveNav("team");
     const season = Number(seasonParam) || state.currentSeason;
-    const data = await getSeason(season);
+    const [data, allMeta, allTourney] = await Promise.all([
+      getSeason(season),
+      getSchoolMeta(),
+      getTourneyHistory(),
+    ]);
     const decoded = decodeURIComponent(teamParam || "");
     const team =
       data.teams.find((t) => String(t.team_id) === decoded) ||
@@ -476,6 +501,13 @@
       app.innerHTML = `<div class="card empty-state">Team not found in Season ${season}. <a href="#rankings">Back to Rankings</a></div>`;
       return;
     }
+
+    const meta = (allMeta && allMeta[String(team.team_id)]) || {};
+    const tourney = (allTourney && allTourney[String(team.team_id)]) || { appearances: [], games: [] };
+    const coachName = team.coach || meta.coach || "";
+    const arenaLabel = meta.arena
+      ? `${meta.arena}${meta.capacity ? ` (Cap. ${meta.capacity})` : ""}${meta.city && meta.state ? ` · ${meta.city}, ${meta.state}` : ""}`
+      : (meta.city && meta.state ? `${meta.city}, ${meta.state}` : "");
 
     const teamByName = new Map(data.teams.map((t) => [t.team.toLowerCase(), t]));
     const teamById = new Map(data.teams.map((t) => [t.team_id, t]));
@@ -489,15 +521,59 @@
     );
     const hist = (data.rank_history && data.rank_history[team.team]) || [];
 
+    // Build enriched game rows for Resume (Best Wins / Bad Losses) and Travel Log
+    const enrichedGames = games.map((g) => {
+      const isHome = (team.team_id && g.home_id === team.team_id) || g.home.toLowerCase() === team.team.toLowerCase();
+      const oppName = isHome ? g.away : g.home;
+      const oppId = isHome ? g.away_id : g.home_id;
+      const oppObj = teamById.get(oppId) || teamByName.get(oppName.toLowerCase());
+      const myScore = isHome ? g.hs : g.as;
+      const oppScore = isHome ? g.as : g.hs;
+      const won = myScore > oppScore;
+      const myWp = isHome ? g.h_wp : g.a_wp;
+      const miles = isHome ? (g.h_mi || 0) : (g.a_mi || 0);
+      const siteLabel = g.neut ? "N" : isHome ? "vs" : "@";
+      const oppRank = oppObj ? oppObj.rank : null;
+      return { g, isHome, oppName, oppId, oppObj, oppRank, myScore, oppScore, won, myWp, miles, siteLabel };
+    });
+
+    const bestWins = enrichedGames
+      .filter((x) => x.won && x.oppRank != null)
+      .sort((a, b) => a.oppRank - b.oppRank)
+      .slice(0, 6);
+    const badLosses = enrichedGames
+      .filter((x) => !x.won && (x.oppRank == null || x.oppRank > 75))
+      .sort((a, b) => (b.oppRank || 999) - (a.oppRank || 999))
+      .slice(0, 6);
+    const travelTrips = enrichedGames.filter((x) => x.miles > 0 || !x.isHome || x.g.neut);
+
+    const res = team.resume || {};
+    const fmtWL = (pair) => (pair ? `${pair[0]}-${pair[1]}` : "0-0");
+    const tWins = (tourney.games || []).filter((x) => x.won === true).length;
+    const tLosses = (tourney.games || []).filter((x) => x.won === false).length;
+    const bestSeed = (tourney.appearances || []).reduce((mn, a) => (a.seed != null && (mn == null || a.seed < mn) ? a.seed : mn), null);
+
+    const metaPills = [
+      arenaLabel ? `<div class="meta-item"><span class="meta-lbl">Arena</span><strong>${esc(arenaLabel)}</strong></div>` : "",
+      coachName ? `<div class="meta-item"><span class="meta-lbl">Head Coach</span><strong>${esc(coachName)}</strong></div>` : "",
+      meta.twitter ? `<div class="meta-item"><span class="meta-lbl">X / Twitter</span><a href="https://x.com/${encodeURIComponent(meta.twitter)}" target="_blank" rel="noopener"><strong>@${esc(meta.twitter)}</strong></a></div>` : "",
+      meta.enrollment ? `<div class="meta-item"><span class="meta-lbl">Enrollment</span><strong>${esc(meta.enrollment)}</strong></div>` : "",
+      meta.endowment ? `<div class="meta-item"><span class="meta-lbl">Endowment</span><strong>${esc(meta.endowment)}</strong></div>` : "",
+    ].filter(Boolean);
+
+    const hasProj = team.proj_w != null && upcoming.length > 0;
+    const projOverallStr = hasProj ? `${Math.round(team.proj_w)}-${Math.round(team.proj_l)} (${fmtDec(team.proj_w, 1)}-${fmtDec(team.proj_l, 1)})` : `${team.w}-${team.l}`;
+    const projConfStr = hasProj ? `${Math.round(team.proj_cw)}-${Math.round(team.proj_cl)} (${fmtDec(team.proj_cw, 1)}-${fmtDec(team.proj_cl, 1)})` : `${team.cw}-${team.cl}`;
+
     app.innerHTML = `
       <div style="margin-bottom:12px"><a href="#rankings">← Back to ${season - 1}-${String(season).slice(-2)} Rankings</a></div>
       <div class="card hero-card">
         <div style="display:flex;align-items:center;gap:16px">
           ${team.logo ? `<img class="team-logo-lg" src="${esc(team.logo)}" alt="">` : ""}
           <div>
-            <h1 style="margin:0;font-size:1.75rem">${esc(team.team)} <span style="color:var(--accent)">#${team.rank}</span></h1>
-            <div style="color:var(--text-muted);margin-top:2px">
-              ${confLink(team.conf, season)} · Record <strong>${team.w}-${team.l}</strong> (Conf ${team.cw}-${team.cl}) · Group ${esc(team.group)}
+            <h1 style="margin:0;font-size:1.75rem">${esc(team.team)}${meta.mascot ? ` <span style="font-weight:500;font-size:1.15rem;color:var(--text-muted)">${esc(meta.mascot)}</span>` : ""} <span style="color:var(--accent)">#${team.rank}</span></h1>
+            <div style="color:var(--text-muted);margin-top:3px">
+              ${confLink(team.conf, season)} · Overall <strong>${team.w}-${team.l}</strong>${hasProj ? ` <span style="color:var(--accent)">(Proj ${Math.round(team.proj_w)}-${Math.round(team.proj_l)})</span>` : ""} · Conf <strong>${team.cw}-${team.cl}</strong>${hasProj ? ` <span style="color:var(--accent)">(Proj ${Math.round(team.proj_cw)}-${Math.round(team.proj_cl)})</span>` : ""} · Group ${esc(team.group)}
             </div>
           </div>
         </div>
@@ -517,11 +593,13 @@
         </div>
       </div>
 
+      ${metaPills.length ? `<div class="card school-meta-bar" style="margin-bottom:16px">${metaPills.join("")}</div>` : ""}
+
       <div class="kpi-grid">
-        <div class="card kpi-card"><div class="kpi-label">Pace / KP Tempo</div><div class="kpi-value">${fmtDec(team.pace, 1)}</div><div class="kpi-sub">KP Poss: ${team.kp_pace ? fmtDec(team.kp_pace, 1) : "—"} · Rank #${team.pace_rank}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Off / Def Efficiency</div><div class="kpi-value">${team.off_eff ? fmtDec(team.off_eff, 1) : "—"}</div><div class="kpi-sub">Def Eff: ${team.def_eff ? fmtDec(team.def_eff, 1) : "—"}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Shooting Splits</div><div class="kpi-value">${team.efg ? fmtPct(team.efg, 1) : "—"} eFG</div><div class="kpi-sub">3P ${team.tp_pct ? fmtPct(team.tp_pct, 1) : "—"} · 2P ${team.fg_pct ? fmtPct(team.fg_pct, 1) : "—"} · FT ${team.ft_pct ? fmtPct(team.ft_pct, 1) : "—"}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Turnover &amp; Assist Rate</div><div class="kpi-value">${team.to_rate ? fmtPct(team.to_rate, 1) : "—"} TO</div><div class="kpi-sub">AST/FGM: ${team.ast_rate ? fmtPct(team.ast_rate, 1) : "—"} · 3PA/FGA: ${team.tpa_rate ? fmtPct(team.tpa_rate, 1) : "—"}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Overall Record &amp; Projection</div><div class="kpi-value">${team.w}-${team.l}</div><div class="kpi-sub">${hasProj ? `Projected Final: <strong>${projOverallStr}</strong>` : "Season Complete"}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Conference Record &amp; Projection</div><div class="kpi-value">${team.cw}-${team.cl}</div><div class="kpi-sub">${hasProj ? `Projected Conf: <strong>${projConfStr}</strong>` : `${esc(team.conf)} Final`}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Pace / Off-Def Efficiency</div><div class="kpi-value">${team.off_eff ? fmtDec(team.off_eff, 1) : fmtDec(team.pace, 1)}</div><div class="kpi-sub">${team.def_eff ? `Def Eff ${fmtDec(team.def_eff, 1)} · ` : ""}Pace ${fmtDec(team.pace, 1)} (#${team.pace_rank}) · eFG ${team.efg ? fmtPct(team.efg, 1) : "—"}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Distance Traveled</div><div class="kpi-value">${team.travel_miles != null ? Math.round(team.travel_miles).toLocaleString() + " mi" : "—"}</div><div class="kpi-sub">${team.travel_rank ? `Rank #${team.travel_rank}` : "—"} · ${team.travel_trips || 0} trips (avg ${team.travel_avg ? Math.round(team.travel_avg).toLocaleString() : 0} mi)</div></div>
       </div>
 
       ${
@@ -535,13 +613,118 @@
 
       ${
         upcoming.length
-          ? `<h3 class="section-title">Upcoming Scheduled Games</h3>
-             <div class="games-grid" style="margin-bottom:20px">${upcoming.slice(0, 6).map((g) => renderGameCardUpcoming(g, season)).join("")}</div>`
+          ? `<div class="card" style="margin-bottom:20px">
+               <div class="toolbar" style="margin-bottom:10px">
+                 <h3 class="section-title" style="margin:0">Remaining Schedule &amp; Predicted Scores (${upcoming.length} Games)</h3>
+                 <div style="font-size:.84rem;color:var(--text-muted)">
+                   Projected Final: <strong>${projOverallStr}</strong> · Projected Conf: <strong>${projConfStr}</strong>
+                 </div>
+               </div>
+               <div class="table-wrap">
+                 <table class="data-table">
+                   <thead>
+                     <tr>
+                       <th>Date</th>
+                       <th>Site</th>
+                       <th>Opponent</th>
+                       <th class="num">Opp Rk</th>
+                       <th>Projected Score</th>
+                       <th class="num">Spread</th>
+                       <th>Win Prob</th>
+                       <th>TV / Status</th>
+                     </tr>
+                   </thead>
+                   <tbody>
+                     ${upcoming
+                       .map((g) => {
+                         const isHome = g.home_id === team.team_id;
+                         const oppName = isHome ? g.away : g.home;
+                         const oppId = isHome ? g.away_id : g.home_id;
+                         const oppObj = teamById.get(oppId) || teamByName.get(oppName.toLowerCase());
+                         const oppRk = isHome ? g.away_rank : g.home_rank;
+                         const myPts = isHome ? g.pred_home : g.pred_away;
+                         const oppPts = isHome ? g.pred_away : g.pred_home;
+                         const myMargin = isHome ? g.pred_margin : -g.pred_margin;
+                         const myWp = isHome ? g.home_wp : 1 - g.home_wp;
+                         const fav = myWp >= 0.5;
+                         const siteLabel = g.neutral ? "N" : isHome ? "vs" : "@";
+                         const statusStr = g.status === "in"
+                           ? `<span class="badge badge-live">LIVE ${esc(g.status_detail || "")}</span>`
+                           : esc(g.tv || g.status_detail || "—");
+                         return `<tr>
+                           <td>${fmtDateShort(g.date)}</td>
+                           <td>${siteLabel}${g.conf_game ? ' <span class="badge badge-neu">Conf</span>' : ""}</td>
+                           <td>${oppObj ? teamLink(oppObj.team, oppObj.team_id, season, oppObj.logo) : esc(oppName)}</td>
+                           <td class="num">${oppRk ? "#" + oppRk : "Non-D1"}</td>
+                           <td><span class="badge ${fav ? "badge-pos" : "badge-neg"}">${fav ? "W" : "L"}</span> <strong>${myPts}-${oppPts}</strong></td>
+                           <td class="num">${fmtSigned(myMargin, 1)}</td>
+                           <td>${wpBar(myWp)}</td>
+                           <td style="font-size:.8rem;color:var(--text-muted)">${statusStr}</td>
+                         </tr>`;
+                       })
+                       .join("")}
+                   </tbody>
+                 </table>
+               </div>
+             </div>`
           : ""
       }
 
+      <div class="card" style="margin-bottom:18px">
+        <h3 class="section-title">Tournament Resume (${season - 1}-${String(season).slice(-2)})</h3>
+        <div class="resume-pills">
+          <div class="resume-pill"><span class="meta-lbl">Quad 1</span><strong>${fmtWL(res.q1)}</strong></div>
+          <div class="resume-pill"><span class="meta-lbl">Quad 2</span><strong>${fmtWL(res.q2)}</strong></div>
+          <div class="resume-pill"><span class="meta-lbl">Quad 3</span><strong>${fmtWL(res.q3)}</strong></div>
+          <div class="resume-pill"><span class="meta-lbl">Quad 4</span><strong>${fmtWL(res.q4)}</strong></div>
+          <div class="resume-pill"><span class="meta-lbl">vs Top 25</span><strong>${fmtWL(res.top25)}</strong></div>
+          <div class="resume-pill"><span class="meta-lbl">vs Top 50</span><strong>${fmtWL(res.top50)}</strong></div>
+          <div class="resume-pill"><span class="meta-lbl">Home</span><strong>${fmtWL(res.home)}</strong></div>
+          <div class="resume-pill"><span class="meta-lbl">Road</span><strong>${fmtWL(res.away)}</strong></div>
+          <div class="resume-pill"><span class="meta-lbl">Neutral</span><strong>${fmtWL(res.neut)}</strong></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:14px">
+          <div>
+            <h4 style="margin:0 0 8px;font-size:.9rem;color:var(--green)">Best Wins</h4>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Date</th><th>Site</th><th>Opponent</th><th class="num">Rk</th><th>Score</th><th class="num">CumeWP</th></tr></thead>
+                <tbody>
+                  ${bestWins.map((x) => `<tr>
+                    <td>${fmtDateShort(x.g.date)}</td>
+                    <td>${x.siteLabel}</td>
+                    <td>${x.oppObj ? teamLink(x.oppObj.team, x.oppObj.team_id, season, x.oppObj.logo) : esc(x.oppName)}</td>
+                    <td class="num">#${x.oppRank}</td>
+                    <td><strong>${x.myScore}-${x.oppScore}</strong></td>
+                    <td class="num">${x.myWp != null ? fmtPct(x.myWp, 1) : "—"}</td>
+                  </tr>`).join("") || `<tr><td colspan="6" class="empty-state">No D1 wins recorded yet.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h4 style="margin:0 0 8px;font-size:.9rem;color:var(--red)">Bad Losses (vs. Outside Top 75)</h4>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Date</th><th>Site</th><th>Opponent</th><th class="num">Rk</th><th>Score</th><th class="num">CumeWP</th></tr></thead>
+                <tbody>
+                  ${badLosses.map((x) => `<tr>
+                    <td>${fmtDateShort(x.g.date)}</td>
+                    <td>${x.siteLabel}</td>
+                    <td>${x.oppObj ? teamLink(x.oppObj.team, x.oppObj.team_id, season, x.oppObj.logo) : esc(x.oppName)}</td>
+                    <td class="num">${x.oppRank ? "#" + x.oppRank : "Non-D1"}</td>
+                    <td><strong>${x.myScore}-${x.oppScore}</strong></td>
+                    <td class="num">${x.myWp != null ? fmtPct(x.myWp, 1) : "—"}</td>
+                  </tr>`).join("") || `<tr><td colspan="6" class="empty-state">No bad losses — clean sheet!</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <h3 class="section-title">Game-by-Game Cumulative Win Probability Log (${games.length} Games)</h3>
-      <div class="table-wrap">
+      <div class="table-wrap" style="margin-bottom:20px">
         <table class="data-table">
           <thead>
             <tr>
@@ -552,36 +735,92 @@
               <th>Result</th>
               <th>Cume Win Prob</th>
               <th class="num">Game Luck</th>
+              <th class="num">Miles</th>
               <th>Chart</th>
             </tr>
           </thead>
           <tbody>
-            ${games
-              .map((g) => {
-                const isHome = (team.team_id && g.home_id === team.team_id) || g.home.toLowerCase() === team.team.toLowerCase();
-                const oppName = isHome ? g.away : g.home;
-                const oppId = isHome ? g.away_id : g.home_id;
-                const oppObj = teamById.get(oppId) || teamByName.get(oppName.toLowerCase());
-                const myScore = isHome ? g.hs : g.as;
-                const oppScore = isHome ? g.as : g.hs;
-                const won = myScore > oppScore;
-                const myWp = isHome ? g.h_wp : g.a_wp;
+            ${enrichedGames
+              .map((x) => {
+                const { g, oppName, oppObj, oppRank, myScore, oppScore, won, myWp, miles, siteLabel } = x;
                 const gameLuck = myWp != null ? (won ? 1 : 0) - myWp : null;
-                const siteLabel = g.neut ? "N" : isHome ? "vs" : "@";
                 return `<tr>
                   <td>${fmtDateShort(g.date)}</td>
                   <td>${siteLabel}${g.conf ? ' <span class="badge badge-neu">Conf</span>' : ""}</td>
                   <td>${oppObj ? teamLink(oppObj.team, oppObj.team_id, season, oppObj.logo) : esc(oppName)}</td>
-                  <td class="num">${oppObj ? "#" + oppObj.rank : "Non-D1"}</td>
+                  <td class="num">${oppRank ? "#" + oppRank : "Non-D1"}</td>
                   <td><span class="badge ${won ? "badge-pos" : "badge-neg"}">${won ? "W" : "L"}</span> ${myScore}-${oppScore}${g.ot ? ` (${g.ot}OT)` : ""}</td>
                   <td>${wpBar(myWp)}</td>
                   <td class="num">${gameLuck != null ? fmtSigned(gameLuck, 2) : "—"}</td>
+                  <td class="num">${miles > 0 ? Math.round(miles).toLocaleString() : "—"}</td>
                   <td>${g.chart ? `<a href="#game/${g.id}">Chart →</a>` : "—"}</td>
                 </tr>`;
               })
               .join("")}
           </tbody>
         </table>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px;margin-bottom:20px">
+        <div class="card">
+          <h3 class="section-title">Distance Traveled (${season - 1}-${String(season).slice(-2)})</h3>
+          <div style="font-size:.86rem;color:var(--text-muted);margin-bottom:10px">
+            Total one-way road &amp; neutral distance: <strong>${team.travel_miles != null ? Math.round(team.travel_miles).toLocaleString() : 0} miles</strong>
+            ${team.travel_rank ? `(National Rank <strong>#${team.travel_rank}</strong>)` : ""}
+            ${team.longest_trip ? `<br>Longest trip: <strong>${Math.round(team.longest_trip.miles).toLocaleString()} mi</strong> vs. ${esc(team.longest_trip.opp)} (${fmtDateShort(team.longest_trip.date)})` : ""}
+          </div>
+          <div class="table-wrap" style="max-height:320px;overflow:auto">
+            <table class="data-table">
+              <thead><tr><th>Date</th><th>Site</th><th>Opponent</th><th>Location</th><th class="num">Miles</th></tr></thead>
+              <tbody>
+                ${travelTrips.map((x) => `<tr>
+                  <td>${fmtDateShort(x.g.date)}</td>
+                  <td>${x.siteLabel}</td>
+                  <td>${x.oppObj ? teamLink(x.oppObj.team, x.oppObj.team_id, season, x.oppObj.logo) : esc(x.oppName)}</td>
+                  <td style="font-size:.8rem;color:var(--text-muted)">${esc(x.g.loc || "—")}</td>
+                  <td class="num"><strong>${x.miles > 0 ? Math.round(x.miles).toLocaleString() : "—"}</strong></td>
+                </tr>`).join("") || `<tr><td colspan="5" class="empty-state">No road or neutral trips recorded yet.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="section-title">NCAA Tournament History</h3>
+          ${(tourney.appearances.length || tourney.games.length)
+            ? `<div style="font-size:.86rem;color:var(--text-muted);margin-bottom:10px">
+                 Appearances tracked: <strong>${tourney.appearances.length}</strong> ·
+                 Tournament Record: <strong>${tWins}-${tLosses}</strong>
+                 ${bestSeed != null ? `· Highest Seed: <strong>#${bestSeed}</strong>` : ""}
+               </div>
+               ${tourney.appearances.length ? `
+                 <div class="table-wrap" style="max-height:200px;overflow:auto;margin-bottom:12px">
+                   <table class="data-table">
+                     <thead><tr><th>Season</th><th class="num">Seed</th><th>Region</th><th>Bid Type</th></tr></thead>
+                     <tbody>${tourney.appearances.map((a) => `<tr>
+                       <td><strong>${a.season}</strong></td>
+                       <td class="num">${a.seed != null ? "#" + a.seed : "—"}</td>
+                       <td>${esc(a.region || "—")}</td>
+                       <td>${esc(a.bid || "—")}</td>
+                     </tr>`).join("")}</tbody>
+                   </table>
+                 </div>` : ""}
+               ${tourney.games.length ? `
+                 <h4 style="margin:8px 0 6px;font-size:.88rem">Tournament Game Log (${tourney.games.length} Games)</h4>
+                 <div class="table-wrap" style="max-height:260px;overflow:auto">
+                   <table class="data-table">
+                     <thead><tr><th>Yr</th><th>Round</th><th>Matchup</th><th>Score</th><th class="num">CumeWP</th></tr></thead>
+                     <tbody>${tourney.games.map((tg) => `<tr>
+                       <td>${tg.season}</td>
+                       <td style="font-size:.8rem">${esc(tg.round)}</td>
+                       <td style="font-size:.82rem">${esc(tg.matchup)}</td>
+                       <td>${tg.won === true ? '<span class="badge badge-pos">W</span> ' : tg.won === false ? '<span class="badge badge-neg">L</span> ' : ""}${esc(tg.score)}</td>
+                       <td class="num">${tg.wp != null ? fmtPct(tg.wp, 1) : "—"}</td>
+                     </tr>`).join("")}</tbody>
+                   </table>
+                 </div>` : ""}`
+            : `<div class="empty-state">No NCAA Tournament appearances recorded in archive for ${esc(team.team)}.</div>`}
+        </div>
       </div>
     `;
 
@@ -898,22 +1137,39 @@
       return;
     }
 
+    const normYr = (v) => {
+      const s = String(v || "").trim().toUpperCase();
+      if (s === "FR" || s === "FRESHMAN") return "FR";
+      if (s === "SO" || s === "SOPHOMORE") return "SO";
+      if (s === "JR" || s === "JUNIOR") return "JR";
+      if (s === "SR" || s === "SENIOR" || s === "GR" || s === "GRAD") return "SR";
+      return s;
+    };
+
     $("#app").innerHTML = `
       <div class="toolbar">
         <h2 class="section-title">${season - 1}-${String(season).slice(-2)} Player Win Probability Added (WPA) Leaders</h2>
         <div class="toolbar-group">
-          <input id="pl-search" class="input" type="search" placeholder="Search player or team..." value="${esc(state.playerFilter.search)}" />
+          <button id="pl-fr-btn" class="pill-btn ${state.playerFilter.yr === "FR" ? "active" : ""}" type="button">Freshmen Only</button>
+          <select id="pl-yr" class="select">
+            <option value="">All Classes</option>
+            <option value="FR" ${state.playerFilter.yr === "FR" ? "selected" : ""}>Freshmen (FR)</option>
+            <option value="SO" ${state.playerFilter.yr === "SO" ? "selected" : ""}>Sophomores (SO)</option>
+            <option value="JR" ${state.playerFilter.yr === "JR" ? "selected" : ""}>Juniors (JR)</option>
+            <option value="SR" ${state.playerFilter.yr === "SR" ? "selected" : ""}>Seniors / Grad (SR)</option>
+          </select>
           <select id="pl-conf" class="select">
             <option value="">All Conferences</option>
             ${confs.map((c) => `<option value="${esc(c)}" ${state.playerFilter.conf === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
           </select>
+          <input id="pl-search" class="input" type="search" placeholder="Search player or team..." value="${esc(state.playerFilter.search)}" />
         </div>
       </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr>
-              <th>Rk</th><th>Player</th><th>Team</th><th>Conf</th><th>Pos/Yr</th>
+              <th>Rk</th><th>Player</th><th>Team</th><th>Conf</th><th>Class</th><th>Pos</th>
               <th class="num">GP</th><th class="num">PPG</th><th class="num">RPG</th><th class="num">APG</th>
               <th class="num">Total WPA</th>
             </tr>
@@ -926,30 +1182,43 @@
     function draw() {
       const q = state.playerFilter.search.trim().toLowerCase();
       const cf = state.playerFilter.conf;
+      const yf = state.playerFilter.yr;
+      $("#pl-fr-btn").classList.toggle("active", yf === "FR");
+      $("#pl-yr").value = yf;
       const list = players.filter((p) => {
         if (q && !p.name.toLowerCase().includes(q) && !p.team.toLowerCase().includes(q)) return false;
         if (cf && p.conf !== cf) return false;
+        if (yf && normYr(p.yr) !== yf) return false;
         return true;
       });
       $("#players-tbody").innerHTML = list
-        .map(
-          (p) => `<tr>
-            <td class="rank-num">${p.rank}</td>
+        .map((p, idx) => {
+          const yrCode = normYr(p.yr);
+          const rkDisplay = yf || cf || q ? `${idx + 1} <span class="sub-rank">(#${p.rank})</span>` : `${p.rank}`;
+          const teamIdParam = p.team_id || encodeURIComponent(p.team);
+          return `<tr>
+            <td class="rank-num">${rkDisplay}</td>
             <td><strong>${esc(p.name)}</strong></td>
-            <td><a href="#team/${season}/${encodeURIComponent(p.team)}">${esc(p.team)}</a></td>
+            <td><a href="#team/${season}/${teamIdParam}">${esc(p.team)}</a></td>
             <td>${confLink(p.conf, season)}</td>
-            <td>${esc(p.yr || "—")}</td>
+            <td>${yrCode ? `<span class="badge ${yrCode === "FR" ? "badge-pos" : "badge-neu"}">${esc(yrCode)}</span>` : "—"}</td>
+            <td>${esc(p.pos || "—")}</td>
             <td class="num">${p.gp != null ? p.gp : "—"}</td>
             <td class="num">${p.ppg != null ? fmtDec(p.ppg, 1) : "—"}</td>
             <td class="num">${p.rpg != null ? fmtDec(p.rpg, 1) : "—"}</td>
             <td class="num">${p.apg != null ? fmtDec(p.apg, 1) : "—"}</td>
             <td class="num"><span class="badge badge-pos">${fmtSigned(p.wpa, 3)}</span></td>
-          </tr>`
-        )
-        .join("") || `<tr><td colspan="10" class="empty-state">No players found.</td></tr>`;
+          </tr>`;
+        })
+        .join("") || `<tr><td colspan="11" class="empty-state">No players found matching these filters.</td></tr>`;
     }
     $("#pl-search").addEventListener("input", (e) => { state.playerFilter.search = e.target.value; draw(); });
     $("#pl-conf").addEventListener("change", (e) => { state.playerFilter.conf = e.target.value; draw(); });
+    $("#pl-yr").addEventListener("change", (e) => { state.playerFilter.yr = e.target.value; draw(); });
+    $("#pl-fr-btn").addEventListener("click", () => {
+      state.playerFilter.yr = state.playerFilter.yr === "FR" ? "" : "FR";
+      draw();
+    });
     draw();
   }
 
@@ -1121,9 +1390,17 @@
         const neut = Number($("#sim-site").value);
         const conf = Number($("#sim-conf").value);
         if (!away || !home) return;
-        const feats = [1, home.rating, away.rating, neut, conf];
-        const margin = predModel.margin_coef.reduce((s, c, i) => s + c * feats[i], 0);
-        const logit = predModel.win_coef.reduce((s, c, i) => s + c * feats[i], 0);
+        let margin, logit;
+        if (home.theta != null && away.theta != null && predModel.v3_margin_slope) {
+          const diff = home.theta - away.theta;
+          const isHome = neut ? 0 : 1;
+          margin = predModel.v3_margin_slope * diff + predModel.v3_margin_hca * isHome;
+          logit = predModel.v3_win_slope * diff + predModel.v3_win_hca * isHome;
+        } else {
+          const feats = [1, home.rating, away.rating, neut, conf];
+          margin = predModel.margin_coef.reduce((s, c, i) => s + c * feats[i], 0);
+          logit = predModel.win_coef.reduce((s, c, i) => s + c * feats[i], 0);
+        }
         const hWp = 1 / (1 + Math.exp(-Math.max(-25, Math.min(25, logit))));
         const avgPace = (home.pace + away.pace) / 2;
         const base = avgPace >= 50 && avgPace <= 95 ? avgPace : 72;
@@ -1443,11 +1720,11 @@
         <p><strong>1. The final score of a game can be very misleading.</strong> There are lots of ways to win by six—a team might dominate by 18 before bench players give up garbage-time buckets, or a close back-and-forth battle might swing by eight in the final minute on intentional fouls and free throws. By calculating a <em>cumulative win probability</em> across every play of the game, we resolve this problem and measure how well each team actually played throughout all 40 minutes.</p>
         <p><strong>2. We draw too many conclusions from binary wins and losses.</strong> It is unfortunate that the end result of a game has to <a href="https://en.wikipedia.org/wiki/Wave_function_collapse" target="_blank" rel="noopener">"collapse"</a> into one of two values—a win or a loss. While a single-elimination tournament requires one team to advance, the outcome of a single possession shouldn't cloud our judgment of how good a team really is.</p>
 
-        <h3>How the Rating System Works</h3>
+        <h3>How the Rating System Works (v3)</h3>
         <ol>
-          <li><strong>Play-by-Play Win Probabilities:</strong> Every play in every D1 game is mapped to an empirical win probability given score margin, minutes remaining, and matchup tier (Group A: Top 50, Group B: 51–150, Group C: 151+).</li>
-          <li><strong>Time-Weighted Cumulative Win Probability:</strong> Plays are averaged across eight 5-minute windows with progressive weights (<code>0.1, 0.2, 0.3, 0.4, 0.8, 0.9, 1.0, 1.0</code>), emphasizing competitive late-game play while smoothing out final-minute free-throw noise.</li>
-          <li><strong>Two-Pass Strength of Schedule Rating:</strong> A team's Rating blends its Average Cumulative Win Probability with its opponents' Average Cumulative Win Probability using a season-progressing SOS weight (<code>31%</code> early season up to <code>72%</code> by March), then re-evaluates play win probabilities using the updated A/B/C matchup tiers.</li>
+          <li><strong>Neutral Time-Integrated Play-by-Play Win Probabilities:</strong> Every play in every D1 game is mapped to a smooth, symmetric neutral-court win probability from score margin and remaining clock time—weighted by actual elapsed seconds (not play count) so free-throw bursts don't distort game flow, and free of home-court or pre-game tier bias.</li>
+          <li><strong>Late-Weighted Cumulative Win Probability:</strong> Elapsed play probabilities are averaged across eight 5-minute windows with progressive weights (<code>0.1, 0.2, 0.3, 0.4, 0.8, 0.9, 1.0, 1.0</code>), emphasizing competitive late-game play while smoothing out final-minute noise.</li>
+          <li><strong>Full-Graph Logit-Ridge Opponent Adjustment:</strong> Instead of a single-step SOS blend, we solve <code>logit(CumeWP) = θ<sub>home</sub> − θ<sub>away</sub> + HCA · is_home</code> simultaneously across all D1 games with L2 ridge regularization. Strength of schedule propagates across the entire national schedule graph, home/road/neutral court is explicitly credited, and each team's Rating (<code>sigmoid(θ)</code>) represents its expected neutral-court Cumulative Win Probability against an average D1 opponent.</li>
           <li><strong>Luck:</strong> Defined simply as <code>Actual D1 Wins − Sum(Cumulative Win Probabilities)</code>, measuring how many games a team has won above or below what its play-by-play performance warranted.</li>
         </ol>
 
@@ -1457,6 +1734,320 @@
         <p>Follow on X/Twitter: <a href="https://x.com/SevenOvertimes" target="_blank" rel="noopener">@SevenOvertimes</a> &middot; Email: <a href="mailto:sevenovertimes@gmail.com">sevenovertimes@gmail.com</a></p>
       </div>
     `;
+  }
+
+  // ==================== TOURNEY CENTRAL & BRACKETOLOGY ====================
+  // Controlled by FEATURES.tourneyCentral / FEATURES.bracketology in top nav.
+
+  function buildProjectedField(data, predModel) {
+    const teams = [...(data.teams || [])];
+    const byConf = new Map();
+    for (const t of teams) {
+      if (!t.conf || t.conf === "Independent") continue;
+      if (!byConf.has(t.conf)) byConf.set(t.conf, []);
+      byConf.get(t.conf).push(t);
+    }
+
+    // Auto-bids: #1 projected team in each conference (prefer projected conf wins, tiebreak Rating)
+    const autoIds = new Set();
+    const autoBids = [];
+    for (const [conf, members] of byConf.entries()) {
+      members.sort((a, b) => {
+        const aw = a.proj_cw != null ? a.proj_cw : a.cw;
+        const bw = b.proj_cw != null ? b.proj_cw : b.cw;
+        if (Math.abs(bw - aw) >= 1.2) return bw - aw;
+        const br = b.theta != null ? b.theta : b.rating;
+        const ar = a.theta != null ? a.theta : a.rating;
+        return br - ar;
+      });
+      const champ = members[0];
+      if (champ) {
+        autoIds.add(champ.team_id);
+        autoBids.push({ ...champ, bidType: "Auto-Bid" });
+      }
+    }
+
+    const totalSlots = 68;
+    const atLargeCount = Math.max(0, totalSlots - autoBids.length);
+    const nonAuto = teams
+      .filter((t) => !autoIds.has(t.team_id))
+      .sort((a, b) => a.rank - b.rank);
+    const atLarge = nonAuto.slice(0, atLargeCount).map((t) => ({ ...t, bidType: "At-Large" }));
+    const firstFourOut = nonAuto.slice(atLargeCount, atLargeCount + 4);
+    const nextFourOut = nonAuto.slice(atLargeCount + 4, atLargeCount + 8);
+
+    // Combine and sort overall seed list 1..68
+    const field = [...autoBids, ...atLarge].sort((a, b) => a.rank - b.rank);
+    // Assign NCAA seed lines 1..16 (4 per line; last 4 at-large = 11-seed First Four, last 4 auto = 16-seed First Four)
+    const last4AtLarge = new Set(atLarge.slice(-4).map((t) => t.team_id));
+    const last4Auto = new Set(autoBids.sort((a, b) => a.rank - b.rank).slice(-4).map((t) => t.team_id));
+
+    const mainField = field.filter((t) => !last4AtLarge.has(t.team_id) && !last4Auto.has(t.team_id));
+    const ffAtLarge = field.filter((t) => last4AtLarge.has(t.team_id));
+    const ffAuto = field.filter((t) => last4Auto.has(t.team_id));
+
+    // Assign seeds 1..16 cleanly
+    const seeded = field.map((t, idx) => {
+      let seed = Math.min(16, Math.floor(idx / 4) + 1);
+      if (last4Auto.has(t.team_id)) seed = 16;
+      return { ...t, overallSeed: idx + 1, seed, isFirstFour: last4AtLarge.has(t.team_id) || last4Auto.has(t.team_id) };
+    });
+
+    // Helper for neutral-court win prob & projected score between any two teams
+    const predictNeutral = (tA, tB) => {
+      let margin, logit;
+      if (tA.theta != null && tB.theta != null && predModel && predModel.v3_margin_slope) {
+        const diff = tA.theta - tB.theta;
+        margin = predModel.v3_margin_slope * diff;
+        logit = predModel.v3_win_slope * diff;
+      } else {
+        const diff = (tA.rating || 0.5) - (tB.rating || 0.5);
+        margin = 70.0 * diff;
+        logit = 12.0 * diff;
+      }
+      const wpA = 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, logit))));
+      const base = ((tA.pace || 70) + (tB.pace || 70)) / 2;
+      const pA = Math.round(base + margin / 2);
+      const pB = Math.round(base - margin / 2);
+      return { wpA, margin, pA: pA === pB ? (wpA >= 0.5 ? pA + 1 : pA) : pA, pB: pA === pB ? (wpA >= 0.5 ? pB : pB + 1) : pB };
+    };
+
+    return { seeded, autoBids, atLarge, firstFourOut, nextFourOut, ffAtLarge, ffAuto, mainField, predictNeutral };
+  }
+
+  async function renderTourneyCentral() {
+    setActiveNav("tourney");
+    const season = state.currentSeason;
+    const [data, predModel] = await Promise.all([getSeason(season), getModel("prediction_model")]);
+    const pf = buildProjectedField(data, predModel);
+    const fmtWL = (pair) => (pair ? `${pair[0]}-${pair[1]}` : "0-0");
+
+    // Conference bid counts
+    const confBids = new Map();
+    for (const t of pf.seeded) {
+      confBids.set(t.conf, (confBids.get(t.conf) || 0) + 1);
+    }
+    const confBidRows = [...confBids.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
+    $("#app").innerHTML = `
+      <div class="card hero-card">
+        <div>
+          <h1 style="margin:0;font-size:1.6rem">${season - 1}-${String(season).slice(-2)} Tourney Central</h1>
+          <div style="color:var(--text-muted);margin-top:4px">Projected 68-team NCAA Tournament field (${pf.autoBids.length} Auto-Bids + ${pf.atLarge.length} At-Large) driven by Seven Overtimes v3 Ratings &amp; Resume.</div>
+        </div>
+        <div><a class="btn" href="#bracketology">Open Interactive Bracketology →</a></div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:20px">
+        <div class="card">
+          <h3 class="section-title" style="color:var(--green)">Last Four In (Play-In)</h3>
+          <table class="data-table">
+            <thead><tr><th>Team</th><th>Conf</th><th class="num">Rk</th><th class="num">W-L</th><th class="num">Q1</th></tr></thead>
+            <tbody>${pf.ffAtLarge.map((t) => `<tr>
+              <td>${teamLink(t.team, t.team_id, season, t.logo)}</td><td>${esc(t.conf)}</td>
+              <td class="num">#${t.rank}</td><td class="num">${t.w}-${t.l}</td><td class="num">${fmtWL(t.resume && t.resume.q1)}</td>
+            </tr>`).join("")}</tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3 class="section-title" style="color:var(--red)">First Four Out</h3>
+          <table class="data-table">
+            <thead><tr><th>Team</th><th>Conf</th><th class="num">Rk</th><th class="num">W-L</th><th class="num">Q1</th></tr></thead>
+            <tbody>${pf.firstFourOut.map((t) => `<tr>
+              <td>${teamLink(t.team, t.team_id, season, t.logo)}</td><td>${esc(t.conf)}</td>
+              <td class="num">#${t.rank}</td><td class="num">${t.w}-${t.l}</td><td class="num">${fmtWL(t.resume && t.resume.q1)}</td>
+            </tr>`).join("")}</tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3 class="section-title">Next Four Out</h3>
+          <table class="data-table">
+            <thead><tr><th>Team</th><th>Conf</th><th class="num">Rk</th><th class="num">W-L</th><th class="num">Q1</th></tr></thead>
+            <tbody>${pf.nextFourOut.map((t) => `<tr>
+              <td>${teamLink(t.team, t.team_id, season, t.logo)}</td><td>${esc(t.conf)}</td>
+              <td class="num">#${t.rank}</td><td class="num">${t.w}-${t.l}</td><td class="num">${fmtWL(t.resume && t.resume.q1)}</td>
+            </tr>`).join("")}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:20px">
+        <h3 class="section-title">Projected Bids by Conference (Multi-Bid Leagues)</h3>
+        <div class="resume-pills">
+          ${confBidRows.filter(([, cnt]) => cnt >= 2).map(([c, cnt]) => `<div class="resume-pill"><span class="meta-lbl">${esc(c)}</span><strong>${cnt}</strong></div>`).join("")}
+        </div>
+      </div>
+
+      <h3 class="section-title">Complete Projected 68-Team S-Curve Seed List</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="num">Seed</th><th class="num">S-Curve</th><th>Team</th><th>Conf</th><th>Bid</th>
+              <th class="num">W-L</th><th class="num">Proj W-L</th><th class="num">Rating</th>
+              <th class="num">Q1</th><th class="num">Q2</th><th class="num">SOS</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${pf.seeded.map((t) => `<tr>
+              <td class="num"><strong>#${t.seed}</strong></td>
+              <td class="num">${t.overallSeed}</td>
+              <td>${teamLink(t.team, t.team_id, season, t.logo)}${t.isFirstFour ? ' <span class="badge badge-neu">FF</span>' : ""}</td>
+              <td>${confLink(t.conf, season)}</td>
+              <td><span class="badge ${t.bidType === "Auto-Bid" ? "badge-pos" : "badge-neu"}">${t.bidType}</span></td>
+              <td class="num">${t.w}-${t.l}</td>
+              <td class="num">${t.proj_w != null ? `${Math.round(t.proj_w)}-${Math.round(t.proj_l)}` : "—"}</td>
+              <td class="num"><strong>${fmtDec(t.rating, 4)}</strong></td>
+              <td class="num">${fmtWL(t.resume && t.resume.q1)}</td>
+              <td class="num">${fmtWL(t.resume && t.resume.q2)}</td>
+              <td class="num">#${t.sos_rank}</td>
+            </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  async function renderBracketology() {
+    setActiveNav("bracketology");
+    const season = state.currentSeason;
+    const [data, predModel] = await Promise.all([getSeason(season), getModel("prediction_model")]);
+    const pf = buildProjectedField(data, predModel);
+
+    // S-curve snake into 4 regions (64 main slots; First Four winners take last two 11-seeds and last two 16-seeds)
+    const regions = ["East", "South", "West", "Midwest"];
+    const regionSeeds = { East: {}, South: {}, West: {}, Midwest: {} };
+    const top64 = pf.seeded.slice(0, 64);
+    for (let s = 1; s <= 16; s++) {
+      const line = top64.slice((s - 1) * 4, s * 4);
+      const order = s % 2 === 1 ? [0, 1, 2, 3] : [3, 2, 1, 0];
+      order.forEach((rIdx, i) => {
+        if (line[i]) regionSeeds[regions[rIdx]][s] = line[i];
+      });
+    }
+
+    const r64Pairs = [[1, 16], [8, 9], [5, 12], [4, 13], [6, 11], [3, 14], [7, 10], [2, 15]];
+
+    function renderRegionCard(regName) {
+      const seeds = regionSeeds[regName];
+      return `
+        <div class="card">
+          <h3 class="section-title">${regName} Region — Projected Round of 64</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Matchup</th><th>Proj Score</th><th>Favorite WP</th></tr></thead>
+              <tbody>
+                ${r64Pairs.map(([sA, sB]) => {
+                  const tA = seeds[sA], tB = seeds[sB];
+                  if (!tA || !tB) return "";
+                  const pr = pf.predictNeutral(tA, tB);
+                  const favA = pr.wpA >= 0.5;
+                  return `<tr>
+                    <td>
+                      <div><strong>(${sA})</strong> ${teamLink(tA.team, tA.team_id, season, tA.logo)}</div>
+                      <div style="margin-top:2px"><strong>(${sB})</strong> ${teamLink(tB.team, tB.team_id, season, tB.logo)}</div>
+                    </td>
+                    <td>
+                      <div style="${favA ? "font-weight:800;color:var(--accent)" : ""}">${pr.pA}</div>
+                      <div style="${!favA ? "font-weight:800;color:var(--accent)" : ""}">${pr.pB}</div>
+                    </td>
+                    <td>${wpBar(favA ? pr.wpA : 1 - pr.wpA)}<div style="font-size:.72rem;color:var(--text-muted)">${esc(favA ? tA.team : tB.team)}</div></td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    $("#app").innerHTML = `
+      <div class="card hero-card">
+        <div>
+          <h1 style="margin:0;font-size:1.6rem">${season - 1}-${String(season).slice(-2)} Bracketology &amp; Tournament Simulator</h1>
+          <div style="color:var(--text-muted);margin-top:4px">S-curve 4-region NCAA Tournament bracket with neutral-court Seven Overtimes predictions and live Monte Carlo odds.</div>
+        </div>
+        <div class="toolbar-group">
+          <button id="run-bracket-sim" class="btn" type="button">Run 1,000 Tournament Simulations</button>
+          <a class="btn btn-secondary" href="#tourney">Tourney Central</a>
+        </div>
+      </div>
+
+      <div id="sim-odds-panel" style="margin-bottom:20px"></div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:18px">
+        ${regions.map(renderRegionCard).join("")}
+      </div>
+    `;
+
+    function runSimulations() {
+      const N = 1000;
+      const counts = new Map();
+      for (const t of top64) counts.set(t.team_id, { team: t, r32: 0, s16: 0, e8: 0, f4: 0, cg: 0, ch: 0 });
+      const play = (a, b) => (Math.random() < pf.predictNeutral(a, b).wpA ? a : b);
+
+      for (let sim = 0; sim < N; sim++) {
+        const regChamps = [];
+        for (const rName of regions) {
+          const sd = regionSeeds[rName];
+          const r32 = r64Pairs.map(([sa, sb]) => {
+            const w = play(sd[sa], sd[sb]);
+            counts.get(w.team_id).r32++;
+            return w;
+          });
+          const s16 = [0, 2, 4, 6].map((i) => {
+            const w = play(r32[i], r32[i + 1]);
+            counts.get(w.team_id).s16++;
+            return w;
+          });
+          const e8 = [0, 2].map((i) => {
+            const w = play(s16[i], s16[i + 1]);
+            counts.get(w.team_id).e8++;
+            return w;
+          });
+          const f4 = play(e8[0], e8[1]);
+          counts.get(f4.team_id).f4++;
+          regChamps.push(f4);
+        }
+        const f1 = play(regChamps[0], regChamps[1]);
+        const f2 = play(regChamps[2], regChamps[3]);
+        counts.get(f1.team_id).cg++;
+        counts.get(f2.team_id).cg++;
+        const champ = play(f1, f2);
+        counts.get(champ.team_id).ch++;
+      }
+
+      const rows = [...counts.values()]
+        .sort((a, b) => b.ch - a.ch || b.f4 - a.f4 || b.s16 - a.s16)
+        .slice(0, 25);
+
+      $("#sim-odds-panel").innerHTML = `
+        <div class="card">
+          <h3 class="section-title">Tournament Advancement Odds (1,000 Simulations — Top 25 Title Contenders)</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Seed</th><th>Team</th><th>Conf</th><th class="num">R32</th><th class="num">Sweet 16</th><th class="num">Elite 8</th><th class="num">Final Four</th><th class="num">Title Game</th><th class="num">Champion</th></tr></thead>
+              <tbody>
+                ${rows.map((r) => `<tr>
+                  <td>#${r.team.seed}</td>
+                  <td>${teamLink(r.team.team, r.team.team_id, season, r.team.logo)}</td>
+                  <td>${esc(r.team.conf)}</td>
+                  <td class="num">${(r.r32 / 10).toFixed(1)}%</td>
+                  <td class="num">${(r.s16 / 10).toFixed(1)}%</td>
+                  <td class="num">${(r.e8 / 10).toFixed(1)}%</td>
+                  <td class="num"><strong>${(r.f4 / 10).toFixed(1)}%</strong></td>
+                  <td class="num">${(r.cg / 10).toFixed(1)}%</td>
+                  <td class="num"><span class="badge badge-pos">${(r.ch / 10).toFixed(1)}%</span></td>
+                </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    $("#run-bracket-sim").addEventListener("click", runSimulations);
+    runSimulations();
   }
 
   // ==================== ROUTER & INIT ====================
@@ -1477,6 +2068,8 @@
       else if (page === "conference") await renderConferenceDetail(parts[1], parts[2]);
       else if (page === "players") await renderPlayers();
       else if (page === "stats") await renderStats();
+      else if (page === "tourney") await renderTourneyCentral();
+      else if (page === "bracketology") await renderBracketology();
       else if (page === "tools") await renderTools();
       else if (page === "data") await renderDataPage();
       else if (page === "blog") renderBlog();
@@ -1513,6 +2106,10 @@
 
   async function init() {
     initTheme();
+    document.querySelectorAll("[data-feature]").forEach((el) => {
+      const f = el.dataset.feature;
+      el.style.display = FEATURES[f] ? "" : "none";
+    });
     try {
       const [manifest, daily] = await Promise.all([
         fetchJson("data/manifest.json"),

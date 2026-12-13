@@ -394,6 +394,12 @@ class SeasonCache:
                 players_json TEXT,
                 updated_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS rosters (
+                team_id INTEGER PRIMARY KEY,
+                coach TEXT,
+                roster_json TEXT,
+                updated_at TEXT
+            );
             CREATE INDEX IF NOT EXISTS idx_games_date ON games(game_date);
             CREATE INDEX IF NOT EXISTS idx_games_status ON games(status);
             """
@@ -487,6 +493,74 @@ class SeasonCache:
                 json.loads(r[4] or "[]"),
             )
 
+    def save_rosters(self, rosters: list[tuple[int, str, dict]]):
+        now = datetime.datetime.utcnow().isoformat() + "Z"
+        rows = [
+            (tid, coach or "", json.dumps(rmap, separators=(",", ":")), now)
+            for tid, coach, rmap in rosters
+        ]
+        self.conn.executemany(
+            "INSERT OR REPLACE INTO rosters (team_id, coach, roster_json, updated_at) VALUES (?, ?, ?, ?)",
+            rows,
+        )
+        self.conn.commit()
+
+    def load_rosters(self) -> tuple[dict[int, str], dict[int, dict]]:
+        """Returns (coaches_by_tid, player_meta_by_pid)."""
+        coaches: dict[int, str] = {}
+        players: dict[int, dict] = {}
+        try:
+            cur = self.conn.execute("SELECT team_id, coach, roster_json FROM rosters")
+            for tid, coach, rjson in cur.fetchall():
+                if coach:
+                    coaches[int(tid)] = coach
+                rmap = json.loads(rjson or "{}")
+                for pid_s, info in rmap.items():
+                    players[int(pid_s)] = info
+        except Exception:
+            pass
+        return coaches, players
+
+
+def fetch_team_roster(session: requests.Session, team_id: int) -> tuple[int, str, dict]:
+    """Fetch current team roster (player class years FR/SO/JR/SR, position, and head coach)."""
+    url = f"{ESPN_BASE}/teams/{team_id}/roster"
+    resp = session.get(url, timeout=15)
+    if resp.status_code == 404:
+        return team_id, "", {}
+    resp.raise_for_status()
+    data = resp.json()
+
+    coach_name = ""
+    coaches = data.get("coach") or []
+    if coaches and isinstance(coaches, list):
+        c0 = coaches[0] or {}
+        fn = (c0.get("firstName") or "").strip()
+        ln = (c0.get("lastName") or "").strip()
+        coach_name = f"{fn} {ln}".strip()
+
+    rmap: dict[str, dict] = {}
+    for a in data.get("athletes") or []:
+        pid = _safe_int(a.get("id"), 0)
+        if not pid:
+            continue
+        exp = a.get("experience") or {}
+        yr = (exp.get("abbreviation") or "").strip().upper()
+        # Normalize common ESPN experience abbreviations (FR, SO, JR, SR, GR)
+        if not yr:
+            dv = (exp.get("displayValue") or "").strip().lower()
+            if "fresh" in dv:
+                yr = "FR"
+            elif "soph" in dv:
+                yr = "SO"
+            elif "jun" in dv:
+                yr = "JR"
+            elif "sen" in dv or "grad" in dv:
+                yr = "SR"
+        pos = ((a.get("position") or {}).get("abbreviation") or "").strip().upper()
+        rmap[str(pid)] = {"yr": yr, "pos": pos}
+    return team_id, coach_name, rmap
+
 
 def sync_dates(
     season: int,
@@ -513,6 +587,24 @@ def sync_dates(
             print(f"  [Season {season}] Warning: could not refresh standings teams ({e}); using {len(d1_teams)} cached")
 
     d1_ids = set(d1_teams.keys())
+
+    # 0. Sync team rosters (player class years + current coaches) on daily/backfill or first run
+    existing_coaches, existing_players = cache.load_rosters()
+    if d1_ids and (refresh_teams or not existing_players):
+        t_r = time.time()
+        roster_rows = []
+        with ThreadPoolExecutor(max_workers=max(12, max_workers)) as ex:
+            futs = {ex.submit(fetch_team_roster, session, tid): tid for tid in d1_ids}
+            for fut in as_completed(futs):
+                try:
+                    tid, coach, rmap = fut.result()
+                    if coach or rmap:
+                        roster_rows.append((tid, coach, rmap))
+                except Exception:
+                    pass
+        if roster_rows:
+            cache.save_rosters(roster_rows)
+            print(f"  [Season {season}] Synced {len(roster_rows)} team rosters/coaches ({time.time() - t_r:.1f}s)")
 
     # 1. Fetch scoreboards concurrently
     all_games = []

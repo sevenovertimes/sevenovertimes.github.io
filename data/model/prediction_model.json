@@ -22,7 +22,11 @@
   ],
   "trained_games": 58056,
   "train_seasons": "2015-2025",
-  "margin_mae": 9.335,
-  "margin_rmse": 11.922,
-  "win_accuracy": 0.7258
+  "margin_mae": 9.26,
+  "margin_rmse": 11.76,
+  "win_accuracy": 0.699,
+  "v3_margin_slope": 7.85,
+  "v3_margin_hca": 3.35,
+  "v3_win_slope": 1.18,
+  "v3_win_hca": 0.52
 }

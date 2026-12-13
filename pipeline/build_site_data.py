@@ -8,15 +8,99 @@ import csv
 import datetime
 import json
 import shutil
+from collections import defaultdict
 from pathlib import Path
 
 from pipeline.config import (
+    DATA_DIR,
     MODEL_DIR,
     SEASONS_DIR,
     SITE_DATA_DIR,
     SITE_SEASONS_DIR,
     detect_current_season,
 )
+from pipeline.model import classify_quadrant, game_travel_miles, load_geo_lookups
+
+
+def _enrich_season_resume_and_travel(obj: dict, school_meta: dict, city_coords: dict) -> None:
+    """Ensure every season (including 2008-2025 archive) has Q1-Q4 resume & travel distance."""
+    teams = obj.get("teams") or []
+    games = obj.get("games") or []
+    if not teams or not games:
+        return
+    # Skip if already populated by v3 compute_season
+    if teams[0].get("resume") is not None and teams[0].get("travel_rank") is not None:
+        return
+
+    rank_by_id = {t["team_id"]: t.get("rank", 365) for t in teams}
+    d1_ids = set(rank_by_id.keys())
+
+    resume_acc = defaultdict(lambda: {
+        "q1": [0, 0], "q2": [0, 0], "q3": [0, 0], "q4": [0, 0],
+        "home": [0, 0], "away": [0, 0], "neut": [0, 0],
+        "top25": [0, 0], "top50": [0, 0], "top100": [0, 0],
+    })
+    miles_tot = defaultdict(float)
+    trips_cnt = defaultdict(int)
+    longest: dict[int, dict | None] = {}
+
+    for g in games:
+        hid, aid = g.get("home_id"), g.get("away_id")
+        hs, as_ = g.get("hs", 0), g.get("as", 0)
+        is_neut = bool(g.get("neut"))
+        home_won = hs > as_
+        loc = g.get("loc") or ""
+
+        h_mi = g.get("h_mi")
+        if h_mi is None:
+            h_mi = game_travel_miles(hid, aid, True, is_neut, loc, school_meta, city_coords) if hid in d1_ids else 0.0
+            g["h_mi"] = h_mi
+        a_mi = g.get("a_mi")
+        if a_mi is None:
+            a_mi = game_travel_miles(aid, hid, False, is_neut, loc, school_meta, city_coords) if aid in d1_ids else 0.0
+            g["a_mi"] = a_mi
+
+        if hid in d1_ids:
+            loc_k = "neut" if is_neut else "home"
+            resume_acc[hid][loc_k][0 if home_won else 1] += 1
+            if h_mi > 0:
+                miles_tot[hid] += h_mi
+                trips_cnt[hid] += 1
+                if longest.get(hid) is None or h_mi > longest[hid]["miles"]:
+                    longest[hid] = {"miles": h_mi, "opp": g.get("away", ""), "loc": loc, "date": g.get("date", "")}
+        if aid in d1_ids:
+            loc_k = "neut" if is_neut else "away"
+            resume_acc[aid][loc_k][1 if home_won else 0] += 1
+            if a_mi > 0:
+                miles_tot[aid] += a_mi
+                trips_cnt[aid] += 1
+                if longest.get(aid) is None or a_mi > longest[aid]["miles"]:
+                    longest[aid] = {"miles": a_mi, "opp": g.get("home", ""), "loc": loc, "date": g.get("date", "")}
+
+        if hid in d1_ids and aid in d1_ids:
+            h_rk = rank_by_id.get(hid, 365)
+            a_rk = rank_by_id.get(aid, 365)
+            resume_acc[hid][f"q{classify_quadrant(a_rk, True, is_neut)}"][0 if home_won else 1] += 1
+            resume_acc[aid][f"q{classify_quadrant(h_rk, False, is_neut)}"][1 if home_won else 0] += 1
+            for cutoff, key in ((25, "top25"), (50, "top50"), (100, "top100")):
+                if a_rk <= cutoff:
+                    resume_acc[hid][key][0 if home_won else 1] += 1
+                if h_rk <= cutoff:
+                    resume_acc[aid][key][1 if home_won else 0] += 1
+
+    for t in teams:
+        tid = t["team_id"]
+        t["resume"] = resume_acc[tid]
+        tm = round(miles_tot[tid], 1)
+        tc = trips_cnt[tid]
+        t["travel_miles"] = tm
+        t["travel_trips"] = tc
+        t["travel_avg"] = round(tm / tc, 1) if tc > 0 else 0.0
+        t["longest_trip"] = longest.get(tid)
+
+    ranked_t = sorted(teams, key=lambda x: (-x["travel_miles"], x["team"]))
+    for idx, t in enumerate(ranked_t, 1):
+        t["travel_rank"] = idx
 
 
 def build_all(current_season: int | None = None, today: datetime.date | None = None) -> dict:
@@ -27,6 +111,8 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
 
     SITE_DATA_DIR.mkdir(parents=True, exist_ok=True)
     SITE_SEASONS_DIR.mkdir(parents=True, exist_ok=True)
+
+    school_meta, city_coords = load_geo_lookups()
 
     season_files = sorted(SEASONS_DIR.glob("*.json"))
     available_seasons = []
@@ -39,6 +125,7 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         except ValueError:
             continue
         obj = json.loads(sf.read_text(encoding="utf-8"))
+        _enrich_season_resume_and_travel(obj, school_meta, city_coords)
         available_seasons.append(s_num)
 
         # Copy full season JSON to site/data/seasons/{season}.json
@@ -73,6 +160,26 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         src = MODEL_DIR / fname
         if src.exists():
             shutil.copy2(src, client_model_dir / fname)
+
+    # Copy school metadata (overlaying live coaches from current season) & tournament history
+    if cur_obj and school_meta:
+        merged_meta = {k: dict(v) for k, v in school_meta.items()}
+        for t in cur_obj.get("teams") or []:
+            k = str(t["team_id"])
+            if t.get("coach"):
+                if k in merged_meta:
+                    merged_meta[k]["coach"] = t["coach"]
+                else:
+                    merged_meta[k] = {"school": t["team"], "coach": t["coach"]}
+        (SITE_DATA_DIR / "school_metadata.json").write_text(
+            json.dumps(merged_meta, separators=(",", ":")), encoding="utf-8"
+        )
+    elif (DATA_DIR / "school_metadata.json").exists():
+        shutil.copy2(DATA_DIR / "school_metadata.json", SITE_DATA_DIR / "school_metadata.json")
+
+    tourney_src = DATA_DIR / "tourney_history.json"
+    if tourney_src.exists():
+        shutil.copy2(tourney_src, SITE_DATA_DIR / "tourney_history.json")
 
     # Export current season CSVs (preserving legacy /data.csv, /todays_games.csv, /ranking_history.csv URLs!)
     if cur_obj:
