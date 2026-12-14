@@ -23,7 +23,7 @@
     venuesIndex: null,      // data/venues_index.json
     currentSeason: null,
     charts: [],             // active Chart.js instances to clean up on navigation
-    rankFilter: { search: "", conf: "", pill: "all", sortKey: "rank", sortDir: "asc" },
+    rankFilter: { search: "", conf: "", pill: "all", sortKey: "rank", sortDir: "asc", mobileFull: false },
     statsFilter: { search: "", conf: "", sortKey: "off_eff", sortDir: "desc" },
     playerFilter: { search: "", conf: "", yr: "", sortKey: "rank", sortDir: "asc" },
     confSort: { sortKey: "rank", sortDir: "asc" },
@@ -258,15 +258,16 @@
         </div>
 
         <div class="rankings-main">
-          <div class="toolbar">
-            <div class="toolbar-group">
-              <input id="rk-search" class="input" type="search" placeholder="Search team or conference..." value="${esc(state.rankFilter.search)}" />
+          <div class="toolbar rk-toolbar">
+            <div class="toolbar-group rk-search-row">
+              <input id="rk-search" class="input" type="search" placeholder="Search team or conf..." value="${esc(state.rankFilter.search)}" />
               <select id="rk-conf" class="select">
-                <option value="">All Conferences (${confs.length})</option>
+                <option value="">All Confs (${confs.length})</option>
                 ${confs.map((c) => `<option value="${esc(c)}" ${state.rankFilter.conf === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
               </select>
+              <button id="rk-mobile-full" class="pill-btn mobile-only ${state.rankFilter.mobileFull ? "active" : ""}" type="button">${state.rankFilter.mobileFull ? "Compact" : "Full Stats"}</button>
             </div>
-            <div class="toolbar-group">
+            <div class="toolbar-group rk-pills-row">
               ${[
                 ["all", "All D1"],
                 ["top25", "Top 25"],
@@ -277,26 +278,26 @@
               ]
                 .map(([id, lbl]) => `<button class="pill-btn ${state.rankFilter.pill === id ? "active" : ""}" data-pill="${id}">${lbl}</button>`)
                 .join("")}
-              <a class="btn btn-secondary" href="data.csv" download>CSV</a>
+              <a class="btn btn-secondary mobile-hide-btn" href="data.csv" download>CSV</a>
             </div>
           </div>
 
           <div class="table-wrap">
-            <table class="data-table" id="rankings-table">
+            <table class="data-table ${state.rankFilter.mobileFull ? "" : "rk-mobile-compact"}" id="rankings-table">
               <thead>
                 <tr>
                   <th data-sort="rank">Rk</th>
                   <th data-sort="team">Team</th>
-                  <th data-sort="conf">Conf</th>
-                  <th data-sort="w" class="num">W-L</th>
-                  <th data-sort="cw" class="num">Conf</th>
-                  <th data-sort="rating" class="num">Rating</th>
-                  <th data-sort="avg_wp" class="num">Avg Win Prob</th>
-                  <th data-sort="sos" class="num">SOS</th>
-                  <th data-sort="pace" class="num">Pace</th>
-                  <th data-sort="luck" class="num">Luck</th>
-                  <th data-sort="efg" class="num">eFG%</th>
-                  <th data-sort="off_eff" class="num">Off Eff</th>
+                  <th data-sort="conf" class="m-hide">Conf</th>
+                  <th data-sort="w" class="num m-hide">W-L</th>
+                  <th data-sort="cw" class="num m-hide">Conf</th>
+                  <th data-sort="rating" class="num m-hide">Rating</th>
+                  <th data-sort="avg_wp" class="num m-hide">Avg Win Prob</th>
+                  <th data-sort="sos" class="num"><span class="d-only">SOS</span><span class="m-only">SOS Rk</span></th>
+                  <th data-sort="pace" class="num m-hide">Pace</th>
+                  <th data-sort="luck" class="num m-hide">Luck</th>
+                  <th data-sort="efg" class="num m-hide">eFG%</th>
+                  <th data-sort="off_eff" class="num m-hide">Off Eff</th>
                 </tr>
               </thead>
               <tbody id="rankings-tbody"></tbody>
@@ -335,21 +336,33 @@
         .map(
           (t) => `<tr>
             <td class="rank-num">${t.rank}</td>
-            <td>${teamLink(t.team, t.team_id, season, t.logo)}</td>
-            <td>${confLink(t.conf, season)}</td>
-            <td class="num">${t.w}-${t.l}</td>
-            <td class="num">${t.cw}-${t.cl}</td>
-            <td class="num"><strong>${fmtDec(t.rating, 4)}</strong></td>
-            <td class="num">${fmtPct(t.avg_wp, 1)}<span class="sub-rank">${t.avg_wp_rank || ""}</span></td>
-            <td class="num">${fmtDec(t.sos, 3)}<span class="sub-rank">${t.sos_rank || ""}</span></td>
-            <td class="num">${fmtDec(t.pace, 1)}<span class="sub-rank">${t.pace_rank || ""}</span></td>
-            <td class="num">${luckBadge(t.luck)}<span class="sub-rank">${t.luck_rank || ""}</span></td>
-            <td class="num">${t.efg ? fmtPct(t.efg, 1) : "—"}</td>
-            <td class="num">${t.off_eff ? fmtDec(t.off_eff, 1) : "—"}</td>
+            <td>
+              <div class="rk-team-wrap">
+                ${teamLink(t.team, t.team_id, season, t.logo)}
+                <div class="rk-mobile-sub">${t.w}-${t.l} · ${esc(t.conf)}</div>
+              </div>
+            </td>
+            <td class="m-hide">${confLink(t.conf, season)}</td>
+            <td class="num m-hide">${t.w}-${t.l}</td>
+            <td class="num m-hide">${t.cw}-${t.cl}</td>
+            <td class="num m-hide"><strong>${fmtDec(t.rating, 4)}</strong></td>
+            <td class="num m-hide">${fmtPct(t.avg_wp, 1)}<span class="sub-rank">${t.avg_wp_rank || ""}</span></td>
+            <td class="num"><span class="d-only">${fmtDec(t.sos, 3)}<span class="sub-rank">${t.sos_rank || ""}</span></span><span class="m-only"><strong>${t.sos_rank ? "#" + t.sos_rank : "—"}</strong></span></td>
+            <td class="num m-hide">${fmtDec(t.pace, 1)}<span class="sub-rank">${t.pace_rank || ""}</span></td>
+            <td class="num m-hide">${luckBadge(t.luck)}<span class="sub-rank">${t.luck_rank || ""}</span></td>
+            <td class="num m-hide">${t.efg ? fmtPct(t.efg, 1) : "—"}</td>
+            <td class="num m-hide">${t.off_eff ? fmtDec(t.off_eff, 1) : "—"}</td>
           </tr>`
         )
         .join("");
     }
+
+    $("#rk-mobile-full").addEventListener("click", () => {
+      state.rankFilter.mobileFull = !state.rankFilter.mobileFull;
+      $("#rankings-table").classList.toggle("rk-mobile-compact", !state.rankFilter.mobileFull);
+      $("#rk-mobile-full").classList.toggle("active", state.rankFilter.mobileFull);
+      $("#rk-mobile-full").textContent = state.rankFilter.mobileFull ? "Compact" : "Full Stats";
+    });
 
     $("#rk-search").addEventListener("input", (e) => {
       state.rankFilter.search = e.target.value;
@@ -2902,23 +2915,6 @@
     }
   }
 
-  function initTheme() {
-    const saved = localStorage.getItem("so_theme");
-    if (saved === "dark") document.documentElement.setAttribute("data-theme", "dark");
-    const btn = $("#theme-toggle");
-    const syncLabel = () => {
-      const dark = document.documentElement.getAttribute("data-theme") === "dark";
-      btn.textContent = dark ? "Light" : "Dark";
-    };
-    syncLabel();
-    btn.addEventListener("click", () => {
-      const dark = document.documentElement.getAttribute("data-theme") === "dark";
-      document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
-      localStorage.setItem("so_theme", dark ? "light" : "dark");
-      syncLabel();
-    });
-  }
-
   window._selectSeason = (s) => {
     state.currentSeason = Number(s);
     $("#season-select").value = String(s);
@@ -2929,7 +2925,7 @@
   };
 
   async function init() {
-    initTheme();
+    document.documentElement.removeAttribute("data-theme");
     document.querySelectorAll("[data-feature]").forEach((el) => {
       const f = el.dataset.feature;
       el.style.display = FEATURES[f] ? "" : "none";

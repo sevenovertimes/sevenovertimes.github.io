@@ -17,24 +17,6 @@
   --radius: 10px;
 }
 
-[data-theme="dark"] {
-  --bg: #0b111a;
-  --surface: #131c2b;
-  --surface-alt: #192437;
-  --border: #25344d;
-  --text: #e6edf5;
-  --text-muted: #93a4bc;
-  --accent: #4da3ff;
-  --accent-light: #7cc0ff;
-  --accent-soft: #1a2d47;
-  --gold: #f59e0b;
-  --green: #4ade80;
-  --green-soft: #123324;
-  --red: #f87171;
-  --red-soft: #3a181c;
-  --shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-}
-
 * { box-sizing: border-box; }
 
 body {
@@ -651,14 +633,46 @@ a.tree-node:hover {
   text-decoration: none;
 }
 
-/* Mobile-first Team Rankings layout (start with rankings table, move KPI summary boxes below) */
+/* Mobile-first Team Rankings layout (start with compact Rk / Team / SOS Rk, move KPI boxes below) */
 .rankings-layout {
   display: flex;
   flex-direction: column;
 }
+.mobile-only,
+.m-only,
+.rk-mobile-sub {
+  display: none;
+}
+.d-only {
+  display: inline;
+}
 @media (max-width: 768px) {
+  .header-inner {
+    padding: 8px 12px 0;
+  }
+  .header-top {
+    padding-bottom: 6px;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .brand-title {
+    font-size: 1.1rem;
+  }
+  .brand-sub,
+  .update-pill,
+  .mobile-hide-btn {
+    display: none;
+  }
+  .season-select {
+    font-size: 0.78rem;
+    padding: 4px 8px;
+  }
+  .nav-link {
+    padding: 7px 10px;
+    font-size: 0.8rem;
+  }
   .container {
-    padding: 12px 12px;
+    padding: 10px 10px;
   }
   .rankings-main {
     order: 1;
@@ -667,5 +681,67 @@ a.tree-node:hover {
     order: 2;
     margin-top: 18px;
     margin-bottom: 0;
+  }
+  .mobile-only {
+    display: inline-flex;
+  }
+  .rk-toolbar {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .rk-search-row {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .rk-search-row .input {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    font-size: 0.82rem;
+  }
+  .rk-search-row .select {
+    max-width: 120px;
+    padding: 6px 6px;
+    font-size: 0.8rem;
+  }
+  .rk-pills-row {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .rk-pills-row::-webkit-scrollbar {
+    display: none;
+  }
+  .rk-pills-row .pill-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 4px 10px;
+    font-size: 0.76rem;
+  }
+  table.rk-mobile-compact .m-hide {
+    display: none;
+  }
+  table.rk-mobile-compact .d-only {
+    display: none;
+  }
+  table.rk-mobile-compact .m-only {
+    display: inline;
+  }
+  table.rk-mobile-compact .rk-mobile-sub {
+    display: block;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    margin-left: 27px;
+    line-height: 1.2;
+  }
+  table.rk-mobile-compact tbody td {
+    padding: 7px 8px;
+  }
+  table.rk-mobile-compact .rank-num {
+    width: 34px;
+    padding-right: 4px;
   }
 }
