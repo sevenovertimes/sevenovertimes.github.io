@@ -18,6 +18,9 @@
     modelCache: {},         // wp_no_group, wp_matchup_group, prediction_model
     schoolMeta: null,       // data/school_metadata.json
     tourneyHistory: null,   // data/tourney_history.json
+    coachHistory: null,     // data/coach_history.json
+    coachingTrees: null,    // data/coaching_trees.json
+    venuesIndex: null,      // data/venues_index.json
     currentSeason: null,
     charts: [],             // active Chart.js instances to clean up on navigation
     rankFilter: { search: "", conf: "", pill: "all", sortKey: "rank", sortDir: "asc" },
@@ -94,6 +97,73 @@
     if (state.tourneyHistory) return state.tourneyHistory;
     state.tourneyHistory = await fetchJson("data/tourney_history.json").catch(() => ({}));
     return state.tourneyHistory;
+  }
+
+  async function getCoachHistory() {
+    if (state.coachHistory) return state.coachHistory;
+    state.coachHistory = await fetchJson("data/coach_history.json").catch(() => ({}));
+    return state.coachHistory;
+  }
+
+  async function getCoachingTrees() {
+    if (state.coachingTrees) return state.coachingTrees;
+    state.coachingTrees = await fetchJson("data/coaching_trees.json").catch(() => ({}));
+    return state.coachingTrees;
+  }
+
+  async function getVenuesIndex() {
+    if (state.venuesIndex) return state.venuesIndex;
+    state.venuesIndex = await fetchJson("data/venues_index.json").catch(() => ([]));
+    return state.venuesIndex;
+  }
+
+  const VENUE_ALIASES_JS = {
+    "staples center": "Crypto.com Arena",
+    "quicken loans arena": "Rocket Mortgage FieldHouse",
+    "rocket arena": "Rocket Mortgage FieldHouse",
+    "bankers life fieldhouse": "Gainbridge Fieldhouse",
+    "conseco fieldhouse": "Gainbridge Fieldhouse",
+    "verizon center": "Capital One Arena",
+    "philips arena": "State Farm Arena",
+    "pepsi center": "Ball Arena",
+    "time warner cable arena": "Spectrum Center",
+    "chesapeake energy arena": "Paycom Center",
+    "ford center": "Paycom Center",
+    "air canada centre": "Scotiabank Arena",
+    "americanairlines arena": "Kaseya Center",
+    "ftx arena": "Kaseya Center",
+    "miami-dade arena": "Kaseya Center",
+    "amway center": "Kia Center",
+    "at&t center": "Frost Bank Center",
+    "vivint arena": "Delta Center",
+    "vivint smart home arena": "Delta Center",
+    "energysolutions arena": "Delta Center",
+    "talking stick resort arena": "Footprint Center",
+    "us airways center": "Footprint Center",
+    "phx arena": "Footprint Center",
+    "rose garden": "Moda Center",
+    "sprint center": "T-Mobile Center",
+    "scottrade center": "Enterprise Center",
+  };
+
+  function normalizeVenueName(raw) {
+    if (!raw) return "";
+    let s = String(raw).replace(/&amp;/g, "&").trim();
+    s = s.replace(/\s*\([^()]*,\s*[A-Z]{2}\)\s*$/, "").trim();
+    if (s.indexOf(",") !== -1) s = s.split(",")[0].trim();
+    return VENUE_ALIASES_JS[s.toLowerCase()] || s;
+  }
+
+  function venueLink(rawLoc, labelOverride) {
+    if (!rawLoc) return "—";
+    const canon = normalizeVenueName(rawLoc);
+    if (!canon) return esc(rawLoc);
+    return `<a href="#venue/${encodeURIComponent(canon)}" title="View all-time game history at ${esc(canon)}">${esc(labelOverride || rawLoc)}</a>`;
+  }
+
+  function coachLink(name) {
+    if (!name) return "—";
+    return `<a href="#coach/${encodeURIComponent(name)}" title="View coaching history & tree for ${esc(name)}"><strong>${esc(name)}</strong></a>`;
   }
 
   function teamLink(teamName, teamId, season, logo) {
@@ -338,7 +408,7 @@
         <div class="game-score">${isLive ? g.home_score : `<span class="sub-rank">Pred</span> ${g.pred_home}`}</div>
       </div>
       <div class="game-card-foot">
-        <span><strong>${esc(favName)}</strong> -${spread} (${(favProb * 100).toFixed(0)}%)</span>
+        <span><strong>${esc(favName)}</strong> -${spread} (${(favProb * 100).toFixed(0)}%)${g.location ? ` · ${venueLink(g.location)}` : ""}</span>
         <span>${g.odds ? `Line: ${esc(g.odds)}` : ""}</span>
       </div>
     </div>`;
@@ -372,7 +442,7 @@
         <div class="game-score ${homeWon ? "winner" : ""}">${g.hs}</div>
       </div>
       <div class="game-card-foot">
-        <span>${esc(g.loc || "")}</span>
+        <span>${g.loc ? venueLink(g.loc) : ""}</span>
         ${g.chart ? `<a class="btn btn-secondary" style="padding:3px 9px;font-size:.75rem" href="#game/${g.id}">Win Prob Chart →</a>` : `<span>${g.pbp ? "PBP Scored" : "Margin Est."}</span>`}
       </div>
     </div>`;
@@ -598,13 +668,14 @@
       : (meta.nil_name ? `<strong>${esc(meta.nil_name)}</strong>` : "");
 
     const metaPills = [
-      arenaLabel ? `<div class="meta-item"><span class="meta-lbl">Arena</span><strong>${esc(arenaLabel)}</strong></div>` : "",
-      coachName ? `<div class="meta-item"><span class="meta-lbl">Head Coach</span><strong>${esc(coachName)}</strong></div>` : "",
+      arenaLabel ? `<div class="meta-item"><span class="meta-lbl">Arena</span><strong>${meta.arena ? venueLink(meta.arena, arenaLabel) : esc(arenaLabel)}</strong></div>` : "",
+      coachName ? `<div class="meta-item"><span class="meta-lbl">Head Coach</span>${coachLink(coachName)}</div>` : "",
       enrollVal ? `<div class="meta-item"><span class="meta-lbl">Undergrad Enrollment</span><strong>${esc(enrollVal)}</strong></div>` : "",
       meta.endowment ? `<div class="meta-item"><span class="meta-lbl">Endowment</span><strong>${esc(meta.endowment)}</strong></div>` : "",
+      meta.nil_budget ? `<div class="meta-item"><span class="meta-lbl">Est. MBB NIL Budget</span><strong>${esc(meta.nil_budget)}</strong></div>` : "",
       nilHtml ? `<div class="meta-item"><span class="meta-lbl">NIL Collective</span>${nilHtml}</div>` : "",
+      meta.uniform ? `<div class="meta-item"><span class="meta-lbl">Apparel Deal</span><a href="#apparel/${encodeURIComponent(meta.uniform)}"><strong>${esc(meta.uniform)}</strong></a></div>` : "",
       meta.twitter ? `<div class="meta-item"><span class="meta-lbl">X / Twitter</span><a href="https://x.com/${encodeURIComponent(meta.twitter)}" target="_blank" rel="noopener"><strong>@${esc(meta.twitter)}</strong></a></div>` : "",
-      meta.uniform ? `<div class="meta-item"><span class="meta-lbl">Apparel</span><strong>${esc(meta.uniform)}</strong></div>` : "",
     ].filter(Boolean);
 
     const hasProj = team.proj_w != null && upcoming.length > 0;
@@ -857,7 +928,7 @@
                   <td>${fmtDateShort(x.g.date)}</td>
                   <td>${x.siteLabel}</td>
                   <td>${x.oppObj ? teamLink(x.oppObj.team, x.oppObj.team_id, season, x.oppObj.logo) : esc(x.oppName)}</td>
-                  <td style="font-size:.8rem;color:var(--text-muted)">${esc(x.g.loc || "—")}</td>
+                  <td style="font-size:.8rem;color:var(--text-muted)">${x.g.loc ? venueLink(x.g.loc) : "—"}</td>
                   <td class="num"><strong>${x.miles > 0 ? Math.round(x.miles).toLocaleString() : "—"}</strong></td>
                 </tr>`).join("") || `<tr><td colspan="5" class="empty-state">No road or neutral trips recorded yet.</td></tr>`}
               </tbody>
@@ -960,7 +1031,7 @@
       <div style="margin-bottom:12px"><a href="javascript:history.back()">← Back</a></div>
       <div class="card hero-card">
         <div>
-          <div style="font-size:.8rem;color:var(--text-muted)">${fmtDateShort(g.date)} · ${esc(g.location || "")}${g.neutral ? " · Neutral Site" : ""}${g.conf_game ? " · Conference Game" : ""}</div>
+          <div style="font-size:.82rem;color:var(--text-muted)">${fmtDateShort(g.date)}${g.location ? ` · ${venueLink(g.location)}` : ""}${g.neutral ? ' · <span class="badge badge-neu">Neutral Site</span>' : ""}${g.conf_game ? " · Conference Game" : ""}</div>
           <h1 style="margin:4px 0;font-size:1.6rem">
             <a href="#team/${g.season}/${g.away_id}">${esc(g.away)}</a> ${g.away_score}
             &nbsp;@&nbsp;
@@ -984,7 +1055,7 @@
         <h3 class="section-title">Play-by-Play Win Probability (${esc(g.home)} Win %)</h3>
         <div class="chart-box"><canvas id="game-wp-canvas"></canvas></div>
         <div style="font-size:.78rem;color:var(--text-muted);margin-top:8px">
-          Matchup Group ${g.matchup_group} · Final outcome: <strong>${esc(homeWon ? g.home : g.away)}</strong> won by ${Math.abs(g.home_score - g.away_score)} ·
+          ${g.pregame_spread != null ? `Pre-game spread: <strong>${esc(g.home)} ${fmtSigned(-g.pregame_spread, 1)}</strong> · ` : ""}Final outcome: <strong>${esc(homeWon ? g.home : g.away)}</strong> won by ${Math.abs(g.home_score - g.away_score)} ·
           SevenOvertimes Cumulative Win Probability weights late-game performance while preventing garbage-time points from distorting team evaluation.
         </div>
       </div>
@@ -1401,6 +1472,8 @@
       ["wpcalc", "Win Prob Calculator"],
       ["h2h", "Head-to-Head History (2008–" + state.manifest.current_season + ")"],
       ["confmatrix", "Conf vs. Conf Matrix"],
+      ["apparel", "Apparel Wars"],
+      ["venues", "Venues & NBA Arenas"],
       ["comebacks", "Biggest Comebacks"],
       ["streaks", "Undefeated & Home Streaks"],
       ["doubles", "Double/Triple Doubles"],
@@ -1661,6 +1734,10 @@
           </table></div>
         </div>
       `;
+    } else if (state.toolTab === "apparel") {
+      await renderApparelContent(panel, season, data, "");
+    } else if (state.toolTab === "venues") {
+      await renderVenuesBrowser(panel);
     } else if (state.toolTab === "comebacks") {
       const list = (data.tools && data.tools.comebacks) || [];
       panel.innerHTML = list.length
@@ -1814,6 +1891,433 @@
         <p>Follow on X/Twitter: <a href="https://x.com/SevenOvertimes" target="_blank" rel="noopener">@SevenOvertimes</a> &middot; Email: <a href="mailto:sevenovertimes@gmail.com">sevenovertimes@gmail.com</a></p>
       </div>
     `;
+  }
+
+  // ==================== COACHES, APPAREL WARS & VENUE HISTORY ====================
+
+  async function renderCoach(coachParam) {
+    setActiveNav("rankings");
+    const coachNameRaw = decodeURIComponent(coachParam || "").trim();
+    const [chAll, trees, curData] = await Promise.all([
+      getCoachHistory(),
+      getCoachingTrees(),
+      getSeason(state.currentSeason),
+    ]);
+
+    // Case-insensitive match in coach_history
+    const matchedKey =
+      Object.keys(chAll).find((k) => k.toLowerCase() === coachNameRaw.toLowerCase()) || coachNameRaw;
+    const rows = (chAll[matchedKey] || []).slice().sort((a, b) => b.season - a.season);
+
+    // Build Coaching Tree links (mentors above + proteges below)
+    const mentors = [];
+    let proteges = [];
+    for (const [m, kids] of Object.entries(trees || {})) {
+      if (m.toLowerCase() === matchedKey.toLowerCase()) {
+        proteges = kids;
+      }
+      if ((kids || []).some((k) => k.toLowerCase() === matchedKey.toLowerCase())) {
+        mentors.push(m);
+      }
+    }
+
+    // Active team lookup for badges on tree nodes
+    const activeTeamByCoach = new Map();
+    for (const t of curData.teams || []) {
+      if (t.coach) activeTeamByCoach.set(t.coach.toLowerCase(), t);
+    }
+    const curTeam = activeTeamByCoach.get(matchedKey.toLowerCase());
+
+    const totW = rows.reduce((s, r) => s + (r.w || 0), 0);
+    const totL = rows.reduce((s, r) => s + (r.l || 0), 0);
+    const winPct = totW + totL > 0 ? totW / (totW + totL) : null;
+    const ranks = rows.map((r) => r.rank).filter((v) => v != null);
+    const bestRk = ranks.length ? Math.min(...ranks) : null;
+    const avgRk = ranks.length ? ranks.reduce((a, b) => a + b, 0) / ranks.length : null;
+    const tourneyApps = rows.filter((r) => r.seed != null).length;
+
+    const treeNodeHtml = (nm) => {
+      const at = activeTeamByCoach.get(nm.toLowerCase());
+      const hasHist = Object.keys(chAll).some((k) => k.toLowerCase() === nm.toLowerCase()) ||
+        Object.keys(trees || {}).some((k) => k.toLowerCase() === nm.toLowerCase());
+      const sub = at ? `<span class="sub-rank">${esc(at.team)} (#${at.rank})</span>` : "";
+      return hasHist
+        ? `<a class="tree-node" href="#coach/${encodeURIComponent(nm)}"><strong>${esc(nm)}</strong>${sub}</a>`
+        : `<span class="tree-node"><strong>${esc(nm)}</strong>${sub}</span>`;
+    };
+
+    $("#app").innerHTML = `
+      <div style="margin-bottom:12px"><a href="javascript:history.back()">← Back</a></div>
+      <div class="card hero-card">
+        <div>
+          <h1 style="margin:0;font-size:1.7rem">${esc(matchedKey)}</h1>
+          <div style="color:var(--text-muted);margin-top:4px">
+            ${curTeam ? `Current Head Coach: ${teamLink(curTeam.team, curTeam.team_id, state.currentSeason, curTeam.logo)} (#${curTeam.rank}) · ` : ""}
+            Seven Overtimes Career Archive (${rows.length} ${rows.length === 1 ? "Season" : "Seasons"} Tracked)
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">Career Record</div><div class="kpi-value" style="font-size:1.25rem">${totW}-${totL} ${winPct != null ? `<span class="sub-rank">(${(winPct * 100).toFixed(1)}%)</span>` : ""}</div>
+          </div>
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">Best / Avg Rank</div><div class="kpi-value" style="font-size:1.25rem">${bestRk ? "#" + bestRk : "—"} <span class="sub-rank">avg ${avgRk ? "#" + Math.round(avgRk) : "—"}</span></div>
+          </div>
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">NCAA Bids</div><div class="kpi-value" style="font-size:1.25rem">${tourneyApps}</div>
+          </div>
+        </div>
+      </div>
+
+      ${(mentors.length || proteges.length) ? `
+        <div class="card" style="margin-bottom:18px">
+          <h3 class="section-title">Coaching Tree</h3>
+          ${mentors.length ? `
+            <div style="margin-bottom:12px">
+              <div class="meta-lbl" style="margin-bottom:6px">Coached Under / Mentors</div>
+              <div class="tree-row">${mentors.map(treeNodeHtml).join("")}</div>
+            </div>` : ""}
+          ${proteges.length ? `
+            <div>
+              <div class="meta-lbl" style="margin-bottom:6px">Coaching Tree / Former Assistants (${proteges.length})</div>
+              <div class="tree-row">${proteges.map(treeNodeHtml).join("")}</div>
+            </div>` : ""}
+        </div>` : ""}
+
+      <h3 class="section-title">Season-by-Season Coaching History (2008–${state.manifest.current_season})</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Season</th><th>School</th><th>Conf</th>
+              <th class="num">W-L</th><th class="num">Conf W-L</th>
+              <th class="num">SevenOT Rk</th><th class="num">Rating</th>
+              <th class="num">SOS Rk</th><th class="num">NCAA Seed</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((r) => `<tr>
+              <td><strong>${r.season - 1}-${String(r.season).slice(-2)}</strong></td>
+              <td>${teamLink(r.team, r.team_id, r.season)}</td>
+              <td>${confLink(r.conf, r.season)}</td>
+              <td class="num"><strong>${r.w}-${r.l}</strong></td>
+              <td class="num">${r.cw}-${r.cl}</td>
+              <td class="num">${r.rank != null ? "#" + r.rank : "—"}</td>
+              <td class="num">${r.rating != null ? fmtDec(r.rating, 4) : "—"}</td>
+              <td class="num">${r.sos_rank != null ? "#" + r.sos_rank : "—"}</td>
+              <td class="num">${r.seed != null ? `<span class="badge badge-pos">#${r.seed} Seed</span>` : "—"}</td>
+            </tr>`).join("") || `<tr><td colspan="9" class="empty-state">No historical head coaching seasons recorded in 2008–${state.manifest.current_season} archive for ${esc(matchedKey)}.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  async function renderApparelContent(container, season, data, initialBrand) {
+    const allMeta = await getSchoolMeta();
+    const brandByTid = new Map();
+    for (const [tidS, m] of Object.entries(allMeta || {})) {
+      if (m && m.uniform) brandByTid.set(Number(tidS), m.uniform);
+    }
+
+    const brands = {};
+    const h2h = {};
+    for (const t of data.teams || []) {
+      const b = brandByTid.get(t.team_id);
+      if (!b) continue;
+      if (!brands[b]) brands[b] = { brand: b, teams: [], w: 0, l: 0, h2hW: 0, h2hL: 0, top25: 0, ratSum: 0 };
+      brands[b].teams.push(t);
+      brands[b].w += t.w || 0;
+      brands[b].l += t.l || 0;
+      brands[b].ratSum += t.rating || 0.5;
+      if (t.rank <= 25) brands[b].top25++;
+    }
+
+    for (const g of data.games || []) {
+      const hb = brandByTid.get(g.home_id);
+      const ab = brandByTid.get(g.away_id);
+      if (!hb || !ab || hb === ab) continue;
+      h2h[hb] = h2h[hb] || {};
+      h2h[ab] = h2h[ab] || {};
+      h2h[hb][ab] = h2h[hb][ab] || { w: 0, l: 0 };
+      h2h[ab][hb] = h2h[ab][hb] || { w: 0, l: 0 };
+      if (g.hs > g.as) {
+        h2h[hb][ab].w++; h2h[ab][hb].l++;
+        if (brands[hb]) brands[hb].h2hW++;
+        if (brands[ab]) brands[ab].h2hL++;
+      } else {
+        h2h[ab][hb].w++; h2h[hb][ab].l++;
+        if (brands[ab]) brands[ab].h2hW++;
+        if (brands[hb]) brands[hb].h2hL++;
+      }
+    }
+
+    const brandList = Object.values(brands).sort((a, b) => b.teams.length - a.teams.length);
+    const majorBrands = brandList.filter((b) => b.teams.length >= 3).map((b) => b.brand);
+    let selectedBrand = initialBrand || (brandList[0] ? brandList[0].brand : "");
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:18px">
+        <h3 class="section-title">${season - 1}-${String(season).slice(-2)} Apparel Brand Standings (Nike vs. Jordan vs. Adidas vs. Under Armour)</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Apparel Brand</th><th class="num">D1 Schools</th><th class="num">Top 25</th>
+                <th class="num">Avg Rating</th><th class="num">Overall W-L</th>
+                <th class="num">Brand-vs-Brand W-L</th><th class="num">B-vs-B Win %</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${brandList.map((b) => {
+                const hw = b.h2hW, hl = b.h2hL;
+                const bpct = hw + hl > 0 ? (hw / (hw + hl)) * 100 : null;
+                return `<tr>
+                  <td><a href="#apparel/${encodeURIComponent(b.brand)}"><strong>${esc(b.brand)}</strong></a></td>
+                  <td class="num">${b.teams.length}</td>
+                  <td class="num"><strong>${b.top25}</strong></td>
+                  <td class="num">${fmtDec(b.ratSum / b.teams.length, 4)}</td>
+                  <td class="num">${b.w}-${b.l}</td>
+                  <td class="num"><strong>${hw}-${hl}</strong></td>
+                  <td class="num">${bpct != null ? `<span class="badge ${bpct >= 50 ? "badge-pos" : "badge-neg"}">${bpct.toFixed(1)}%</span>` : "—"}</td>
+                </tr>`;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px">
+        <h3 class="section-title">Head-to-Head Apparel Matrix (${season - 1}-${String(season).slice(-2)})</h3>
+        <div style="font-size:.8rem;color:var(--text-muted);margin-bottom:10px">Read row brand W–L against column brand across all games played this season.</div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Brand</th>${majorBrands.map((b) => `<th class="num">${esc(b)}</th>`).join("")}</tr></thead>
+            <tbody>
+              ${majorBrands.map((r) => `<tr>
+                <td><strong>${esc(r)}</strong></td>
+                ${majorBrands.map((c) => {
+                  if (r === c) return `<td class="num" style="color:var(--text-muted)">—</td>`;
+                  const cell = h2h[r] && h2h[r][c];
+                  if (!cell) return `<td class="num" style="color:var(--text-muted)">0-0</td>`;
+                  const cls = cell.w > cell.l ? "badge-pos" : cell.w < cell.l ? "badge-neg" : "badge-neu";
+                  return `<td class="num"><span class="badge ${cls}">${cell.w}-${cell.l}</span></td>`;
+                }).join("")}
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="toolbar" style="margin-bottom:10px">
+          <h3 class="section-title" style="margin:0">Schools by Apparel Deal</h3>
+          <div class="toolbar-group" id="apparel-pills">
+            ${brandList.map((b) => `<button class="pill-btn ${b.brand === selectedBrand ? "active" : ""}" data-brand="${esc(b.brand)}" type="button">${esc(b.brand)} (${b.teams.length})</button>`).join("")}
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Rk</th><th>School</th><th>Conf</th><th class="num">W-L</th><th class="num">Rating</th><th class="num">SOS</th><th>Est. NIL Budget</th></tr></thead>
+            <tbody id="apparel-teams-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    function drawBrand(bName) {
+      selectedBrand = bName;
+      container.querySelectorAll("[data-brand]").forEach((el) => el.classList.toggle("active", el.dataset.brand === bName));
+      const list = ((brands[bName] && brands[bName].teams) || []).slice().sort((a, b) => a.rank - b.rank);
+      $("#apparel-teams-tbody", container).innerHTML = list.map((t) => {
+        const m = allMeta[String(t.team_id)] || {};
+        return `<tr>
+          <td class="rank-num">${t.rank}</td>
+          <td>${teamLink(t.team, t.team_id, season, t.logo)}</td>
+          <td>${confLink(t.conf, season)}</td>
+          <td class="num">${t.w}-${t.l}</td>
+          <td class="num"><strong>${fmtDec(t.rating, 4)}</strong></td>
+          <td class="num">#${t.sos_rank}</td>
+          <td>${esc(m.nil_budget || "—")}</td>
+        </tr>`;
+      }).join("");
+    }
+    container.querySelectorAll("[data-brand]").forEach((el) => el.addEventListener("click", () => drawBrand(el.dataset.brand)));
+    if (selectedBrand) drawBrand(selectedBrand);
+  }
+
+  async function renderApparelPage(brandParam) {
+    setActiveNav("tools");
+    const season = state.currentSeason;
+    const data = await getSeason(season);
+    const decoded = decodeURIComponent(brandParam || "");
+    $("#app").innerHTML = `<div style="margin-bottom:12px"><a href="#tools">← Back to Tools</a></div><div id="apparel-host"></div>`;
+    await renderApparelContent($("#apparel-host"), season, data, decoded);
+  }
+
+  async function renderVenuesBrowser(container) {
+    const venues = await getVenuesIndex();
+    let mode = "nba";
+    let query = "";
+    container.innerHTML = `
+      <div class="card">
+        <div class="toolbar" style="margin-bottom:12px">
+          <h3 class="section-title" style="margin:0">NBA Arenas &amp; Neutral-Site Venue Archive (2008–${state.manifest.current_season})</h3>
+          <div class="toolbar-group">
+            <button class="pill-btn active" data-vmode="nba" type="button">NBA Arenas</button>
+            <button class="pill-btn" data-vmode="neutral" type="button">Top Neutral Sites</button>
+            <button class="pill-btn" data-vmode="all" type="button">All Indexed Venues</button>
+            <input id="venue-search" class="input" type="search" placeholder="Search arena or city..." />
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Venue</th><th>City / State</th><th>NBA / Type</th><th class="num">Total Games</th><th class="num">Neutral Games</th><th>Years</th></tr></thead>
+            <tbody id="venues-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    function drawVenues() {
+      const q = query.trim().toLowerCase();
+      let list = venues.filter((v) => {
+        if (mode === "nba" && !v.nba) return false;
+        if (mode === "neutral" && v.neutral < 10) return false;
+        if (q && !v.venue.toLowerCase().includes(q) && !(v.city || "").toLowerCase().includes(q) && !(v.nba || "").toLowerCase().includes(q)) return false;
+        return true;
+      });
+      if (mode === "neutral") list = list.slice().sort((a, b) => b.neutral - a.neutral);
+      $("#venues-tbody", container).innerHTML = list.slice(0, 120).map((v) => `<tr>
+        <td><strong>${venueLink(v.venue)}</strong></td>
+        <td>${esc(v.city || "—")}</td>
+        <td>${v.nba ? `<span class="badge badge-pos">${esc(v.nba)}</span>` : (v.neutral >= 10 ? `<span class="badge badge-neu">Neutral Hotspot</span>` : "Campus / Arena")}</td>
+        <td class="num"><strong>${v.games.toLocaleString()}</strong></td>
+        <td class="num">${v.neutral.toLocaleString()}</td>
+        <td>${v.first_season}–${v.last_season}</td>
+      </tr>`).join("") || `<tr><td colspan="6" class="empty-state">No venues found.</td></tr>`;
+    }
+    container.querySelectorAll("[data-vmode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        mode = btn.dataset.vmode;
+        container.querySelectorAll("[data-vmode]").forEach((b) => b.classList.toggle("active", b.dataset.vmode === mode));
+        drawVenues();
+      });
+    });
+    $("#venue-search", container).addEventListener("input", (e) => { query = e.target.value; drawVenues(); });
+    drawVenues();
+  }
+
+  async function renderVenueDetail(venueParam) {
+    setActiveNav("tools");
+    const target = normalizeVenueName(decodeURIComponent(venueParam || ""));
+    const venues = await getVenuesIndex();
+    const vInfo = venues.find((v) => v.venue.toLowerCase() === target.toLowerCase());
+
+    $("#app").innerHTML = `
+      <div style="margin-bottom:12px"><a href="javascript:history.back()">← Back</a> · <a href="#tools" onclick="window._openTool('venues')">Browse All NBA &amp; Neutral Venues</a></div>
+      <div class="card hero-card">
+        <div>
+          <h1 style="margin:0;font-size:1.65rem">${esc(target)}</h1>
+          <div style="color:var(--text-muted);margin-top:4px">
+            ${vInfo && vInfo.city ? esc(vInfo.city) + " · " : ""}
+            ${vInfo && vInfo.nba ? `<span class="badge badge-pos">${esc(vInfo.nba)}</span> · ` : ""}
+            Scanning all ${state.manifest.seasons.length} seasons (2008–${state.manifest.current_season})...
+          </div>
+        </div>
+      </div>
+      <div id="venue-detail-body"><div class="loading">Loading complete 20-season game archive for ${esc(target)}...</div></div>
+    `;
+
+    const matches = [];
+    const targetLow = target.toLowerCase();
+    for (const s of state.manifest.seasons) {
+      const sd = await getSeason(s);
+      for (const g of sd.games || []) {
+        if (!g.loc) continue;
+        if (normalizeVenueName(g.loc).toLowerCase() === targetLow) {
+          matches.push({ ...g, season: s });
+        }
+      }
+    }
+    matches.sort((a, b) => b.date.localeCompare(a.date));
+
+    const neutCnt = matches.filter((g) => g.neut).length;
+    const homeWins = matches.filter((g) => g.hs > g.as).length;
+    const avgTot = matches.length ? matches.reduce((s, g) => s + (g.hs || 0) + (g.as || 0), 0) / matches.length : 0;
+
+    // Team leaderboard at this venue
+    const tRec = new Map();
+    for (const g of matches) {
+      const hWon = g.hs > g.as;
+      const hr = tRec.get(g.home) || { team: g.home, tid: g.home_id, w: 0, l: 0 };
+      const ar = tRec.get(g.away) || { team: g.away, tid: g.away_id, w: 0, l: 0 };
+      if (hWon) { hr.w++; ar.l++; } else { ar.w++; hr.l++; }
+      tRec.set(g.home, hr);
+      tRec.set(g.away, ar);
+    }
+    const topTeams = [...tRec.values()].sort((a, b) => (b.w + b.l) - (a.w + a.l) || b.w - a.w).slice(0, 12);
+
+    const body = $("#venue-detail-body");
+    if (!body) return;
+    body.innerHTML = `
+      <div class="kpi-grid">
+        <div class="card kpi-card"><div class="kpi-label">D1 Games Tracked</div><div class="kpi-value">${matches.length.toLocaleString()}</div><div class="kpi-sub">${matches.length ? `${matches[matches.length - 1].season}–${matches[0].season}` : "—"}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Neutral-Site Games</div><div class="kpi-value">${neutCnt.toLocaleString()}</div><div class="kpi-sub">${matches.length ? ((neutCnt / matches.length) * 100).toFixed(0) + "% of games" : "—"}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Avg Combined Score</div><div class="kpi-value">${avgTot ? avgTot.toFixed(1) : "—"}</div><div class="kpi-sub">Listed-home win%: ${matches.length ? ((homeWins / matches.length) * 100).toFixed(1) + "%" : "—"}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Most Frequent Team</div><div class="kpi-value" style="font-size:1.15rem">${topTeams[0] ? esc(topTeams[0].team) : "—"}</div><div class="kpi-sub">${topTeams[0] ? `${topTeams[0].w}-${topTeams[0].l} (${topTeams[0].w + topTeams[0].l} games)` : "—"}</div></div>
+      </div>
+
+      ${topTeams.length ? `
+        <div class="card" style="margin-bottom:18px">
+          <h3 class="section-title">Most Frequent Teams at ${esc(target)}</h3>
+          <div class="resume-pills">
+            ${topTeams.map((t) => `<div class="resume-pill"><span class="meta-lbl">${esc(t.team)}</span><strong>${t.w}-${t.l}</strong></div>`).join("")}
+          </div>
+        </div>` : ""}
+
+      <div class="card">
+        <div class="toolbar" style="margin-bottom:10px">
+          <h3 class="section-title" style="margin:0">Complete Game History (${matches.length.toLocaleString()} Games)</h3>
+          <div class="toolbar-group">
+            <label style="font-size:.82rem;display:flex;align-items:center;gap:5px"><input id="v-neut-only" type="checkbox" /> Neutral only</label>
+            <input id="v-filter" class="input" type="search" placeholder="Filter by team or year..." />
+          </div>
+        </div>
+        <div class="table-wrap" style="max-height:620px;overflow:auto">
+          <table class="data-table">
+            <thead><tr><th>Date</th><th>Season</th><th>Matchup</th><th>Score</th><th>Type</th><th class="num">Winner CumeWP</th><th>Chart</th></tr></thead>
+            <tbody id="venue-games-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    function drawGames() {
+      const q = ($("#v-filter").value || "").trim().toLowerCase();
+      const neutOnly = $("#v-neut-only").checked;
+      const filtered = matches.filter((g) => {
+        if (neutOnly && !g.neut) return false;
+        if (q && !g.home.toLowerCase().includes(q) && !g.away.toLowerCase().includes(q) && !String(g.season).includes(q)) return false;
+        return true;
+      });
+      $("#venue-games-tbody").innerHTML = filtered.slice(0, 300).map((g) => {
+        const hw = g.hs > g.as;
+        const wwp = hw ? g.h_wp : g.a_wp;
+        return `<tr>
+          <td>${fmtDateShort(g.date)}</td>
+          <td>${g.season}</td>
+          <td>${teamLink(g.away, g.away_id, g.season)} ${g.neut ? "vs." : "@"} ${teamLink(g.home, g.home_id, g.season)}</td>
+          <td><strong>${g.as}–${g.hs}</strong>${g.ot ? ` (${g.ot}OT)` : ""}</td>
+          <td>${g.neut ? '<span class="badge badge-neu">Neutral</span>' : "Home"}${g.conf ? ' <span class="badge badge-neu">Conf</span>' : ""}</td>
+          <td class="num">${wwp != null ? fmtPct(wwp, 1) : "—"}</td>
+          <td>${g.chart ? `<a href="#game/${g.id}">Chart →</a>` : "—"}</td>
+        </tr>`;
+      }).join("") || `<tr><td colspan="7" class="empty-state">No games match filter.</td></tr>`;
+    }
+    $("#v-filter").addEventListener("input", drawGames);
+    $("#v-neut-only").addEventListener("change", drawGames);
+    drawGames();
   }
 
   // ==================== TOURNEY CENTRAL & BRACKETOLOGY ====================
@@ -2143,6 +2647,9 @@
       else if (page === "today") await renderToday();
       else if (page === "yesterday") await renderYesterday();
       else if (page === "team") await renderTeam(parts[1], parts[2]);
+      else if (page === "coach") await renderCoach(parts.slice(1).join("/"));
+      else if (page === "apparel") await renderApparelPage(parts.slice(1).join("/"));
+      else if (page === "venue") await renderVenueDetail(parts.slice(1).join("/"));
       else if (page === "game") await renderGameChart(parts[1]);
       else if (page === "conferences") await renderConferences();
       else if (page === "conference") await renderConferenceDetail(parts[1], parts[2]);
@@ -2182,6 +2689,9 @@
     state.currentSeason = Number(s);
     $("#season-select").value = String(s);
     route();
+  };
+  window._openTool = (tab) => {
+    state.toolTab = tab;
   };
 
   async function init() {

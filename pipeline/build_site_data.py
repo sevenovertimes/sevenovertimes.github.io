@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import csv
 import datetime
+import html
 import json
+import re
 import shutil
 from collections import defaultdict
 from pathlib import Path
@@ -181,6 +183,9 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
     if tourney_src.exists():
         shutil.copy2(tourney_src, SITE_DATA_DIR / "tourney_history.json")
 
+    # Build live coach_history.json (2008-2025 SQL archive + dynamically merged 2026+ live seasons!)
+    _build_coach_and_venue_indexes(season_files)
+
     # Export current season CSVs (preserving legacy /data.csv, /todays_games.csv, /ranking_history.csv URLs!)
     if cur_obj:
         _write_team_csv(cur_obj, SITE_DATA_DIR / "data.csv")
@@ -296,3 +301,197 @@ def _write_ranking_history_csv(season_obj: dict, path: Path):
         for team, pts in (season_obj.get("rank_history") or {}).items():
             for d, rk, rt in pts:
                 w.writerow([s, team, d, rk, rt])
+
+
+# Canonical NBA arena list & historical name aliases for Venue History unification
+NBA_ARENAS: dict[str, str] = {
+    "Madison Square Garden": "New York Knicks (NBA)",
+    "Barclays Center": "Brooklyn Nets (NBA)",
+    "TD Garden": "Boston Celtics (NBA)",
+    "Wells Fargo Center": "Philadelphia 76ers (NBA)",
+    "Xfinity Mobile Arena": "Philadelphia 76ers (NBA)",
+    "Scotiabank Arena": "Toronto Raptors (NBA)",
+    "United Center": "Chicago Bulls (NBA)",
+    "Rocket Mortgage FieldHouse": "Cleveland Cavaliers (NBA)",
+    "Rocket Arena": "Cleveland Cavaliers (NBA)",
+    "Little Caesars Arena": "Detroit Pistons (NBA)",
+    "Gainbridge Fieldhouse": "Indiana Pacers (NBA)",
+    "Fiserv Forum": "Milwaukee Bucks (NBA)",
+    "State Farm Arena": "Atlanta Hawks (NBA)",
+    "Spectrum Center": "Charlotte Hornets (NBA)",
+    "Kaseya Center": "Miami Heat (NBA)",
+    "Kia Center": "Orlando Magic (NBA)",
+    "Capital One Arena": "Washington Wizards (NBA)",
+    "Ball Arena": "Denver Nuggets (NBA)",
+    "Target Center": "Minnesota Timberwolves (NBA)",
+    "Paycom Center": "Oklahoma City Thunder (NBA)",
+    "Moda Center": "Portland Trail Blazers (NBA)",
+    "Delta Center": "Utah Jazz (NBA)",
+    "Chase Center": "Golden State Warriors (NBA)",
+    "Intuit Dome": "LA Clippers (NBA)",
+    "Crypto.com Arena": "Los Angeles Lakers (NBA)",
+    "Footprint Center": "Phoenix Suns (NBA)",
+    "PHX Arena": "Phoenix Suns (NBA)",
+    "Golden 1 Center": "Sacramento Kings (NBA)",
+    "American Airlines Center": "Dallas Mavericks (NBA)",
+    "Toyota Center": "Houston Rockets (NBA)",
+    "FedExForum": "Memphis Grizzlies (NBA)",
+    "Smoothie King Center": "New Orleans Pelicans (NBA)",
+    "Frost Bank Center": "San Antonio Spurs (NBA)",
+}
+
+VENUE_ALIASES: dict[str, str] = {
+    "staples center": "Crypto.com Arena",
+    "quicken loans arena": "Rocket Mortgage FieldHouse",
+    "rocket arena": "Rocket Mortgage FieldHouse",
+    "bankers life fieldhouse": "Gainbridge Fieldhouse",
+    "conseco fieldhouse": "Gainbridge Fieldhouse",
+    "verizon center": "Capital One Arena",
+    "philips arena": "State Farm Arena",
+    "pepsi center": "Ball Arena",
+    "time warner cable arena": "Spectrum Center",
+    "chesapeake energy arena": "Paycom Center",
+    "ford center": "Paycom Center",
+    "air canada centre": "Scotiabank Arena",
+    "americanairlines arena": "Kaseya Center",
+    "ftx arena": "Kaseya Center",
+    "miami-dade arena": "Kaseya Center",
+    "amway center": "Kia Center",
+    "at&t center": "Frost Bank Center",
+    "vivint arena": "Delta Center",
+    "vivint smart home arena": "Delta Center",
+    "energysolutions arena": "Delta Center",
+    "talking stick resort arena": "Footprint Center",
+    "us airways center": "Footprint Center",
+    "phx arena": "Footprint Center",
+    "rose garden": "Moda Center",
+    "oracle arena": "Oracle Arena (Historic NBA)",
+    "palace of auburn hills": "Palace of Auburn Hills (Historic NBA)",
+    "bmo harris bradley center": "BMO Harris Bradley Center (Historic NBA)",
+    "sprint center": "T-Mobile Center",
+    "scottrade center": "Enterprise Center",
+    "kfc yum! center": "KFC Yum! Center",
+}
+
+_PAREN_CITY_RE = re.compile(r"\s*\([^()]*,\s*[A-Z]{2}\)\s*$")
+
+
+def normalize_venue_name(raw_loc: str) -> tuple[str, str]:
+    """Return (canonical_venue_name, city_state_hint) from any 2008-2027 location string."""
+    if not raw_loc:
+        return "", ""
+    s = html.unescape(str(raw_loc)).strip()
+    city_hint = ""
+    m = _PAREN_CITY_RE.search(s)
+    if m:
+        city_hint = m.group(0).strip(" ()")
+        s = s[: m.start()].strip()
+    elif "," in s:
+        parts = [p.strip() for p in s.split(",")]
+        s = parts[0]
+        if len(parts) >= 2:
+            city_hint = ", ".join(parts[1:3])
+    canon = VENUE_ALIASES.get(s.lower(), s)
+    return canon, city_hint
+
+
+def _build_coach_and_venue_indexes(season_files: list[Path]) -> None:
+    """Merge 2026+ live coaches into coach_history.json and build site/data/venues_index.json."""
+    # 1. Coach history + coaching trees
+    ch_src = DATA_DIR / "coach_history.json"
+    coach_hist: dict[str, list[dict]] = (
+        json.loads(ch_src.read_text(encoding="utf-8")) if ch_src.exists() else {}
+    )
+    # Index existing (coach_lower, season, team_id)
+    existing_keys = set()
+    coach_canon_by_lower = {}
+    for cname, rows in coach_hist.items():
+        coach_canon_by_lower[cname.lower()] = cname
+        for r in rows:
+            existing_keys.add((cname.lower(), int(r["season"]), int(r["team_id"])))
+
+    # 2. Venue aggregator across all seasons
+    venue_stats: dict[str, dict] = {}
+
+    for sf in season_files:
+        try:
+            s_num = int(sf.stem)
+        except ValueError:
+            continue
+        obj = json.loads(sf.read_text(encoding="utf-8"))
+
+        # Merge live season coaches (2026+) into coach_history
+        if s_num >= 2026:
+            for t in obj.get("teams") or []:
+                cname = (t.get("coach") or "").strip()
+                if not cname:
+                    continue
+                clow = cname.lower()
+                canonical_c = coach_canon_by_lower.get(clow, cname)
+                coach_canon_by_lower[clow] = canonical_c
+                key = (clow, s_num, int(t["team_id"]))
+                if key not in existing_keys:
+                    existing_keys.add(key)
+                    coach_hist.setdefault(canonical_c, []).append({
+                        "season": s_num,
+                        "team_id": int(t["team_id"]),
+                        "team": t["team"],
+                        "conf": t.get("conf", ""),
+                        "w": t.get("w", 0),
+                        "l": t.get("l", 0),
+                        "cw": t.get("cw", 0),
+                        "cl": t.get("cl", 0),
+                        "rank": t.get("rank"),
+                        "rating": t.get("rating"),
+                        "sos_rank": t.get("sos_rank"),
+                        "seed": None,
+                    })
+
+        # Accumulate venue stats across all seasons
+        for g in obj.get("games") or []:
+            vname, city_hint = normalize_venue_name(g.get("loc") or "")
+            if not vname or len(vname) < 3:
+                continue
+            vs = venue_stats.get(vname)
+            if vs is None:
+                nba_tag = NBA_ARENAS.get(vname, "")
+                if not nba_tag and "(Historic NBA)" in vname:
+                    nba_tag = "Historic NBA Arena"
+                vs = {
+                    "venue": vname,
+                    "city": city_hint,
+                    "nba": nba_tag,
+                    "games": 0,
+                    "neutral": 0,
+                    "first_season": s_num,
+                    "last_season": s_num,
+                }
+                venue_stats[vname] = vs
+            vs["games"] += 1
+            if g.get("neut"):
+                vs["neutral"] += 1
+            if city_hint and not vs["city"]:
+                vs["city"] = city_hint
+            if s_num < vs["first_season"]:
+                vs["first_season"] = s_num
+            if s_num > vs["last_season"]:
+                vs["last_season"] = s_num
+
+    for cname in coach_hist:
+        coach_hist[cname].sort(key=lambda x: -x["season"])
+
+    (SITE_DATA_DIR / "coach_history.json").write_text(
+        json.dumps(coach_hist, separators=(",", ":")), encoding="utf-8"
+    )
+    trees_src = DATA_DIR / "coaching_trees.json"
+    if trees_src.exists():
+        shutil.copy2(trees_src, SITE_DATA_DIR / "coaching_trees.json")
+
+    # Export top NBA arenas + top neutral-site venues + popular campus arenas for Venues hub
+    venues_sorted = sorted(
+        venue_stats.values(),
+        key=lambda v: (0 if v["nba"] else 1, -v["neutral"], -v["games"]),
+    )
+    (SITE_DATA_DIR / "venues_index.json").write_text(
+        json.dumps(venues_sorted[:250], separators=(",", ":")), encoding="utf-8"
+    )
