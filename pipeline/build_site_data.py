@@ -173,8 +173,8 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         json.dumps(merged_meta, separators=(",", ":")), encoding="utf-8"
     )
 
-    tourney_src = DATA_DIR / "tourney_history.json"
-    if cfg.use_men_archives and tourney_src.exists():
+    tourney_src = (DATA_DIR / "tourney_history.json") if cfg.use_men_archives else (DATA_DIR / "women" / "tourney_history.json")
+    if tourney_src.exists():
         shutil.copy2(tourney_src, site_data_dir / "tourney_history.json")
     else:
         (site_data_dir / "tourney_history.json").write_text("{}", encoding="utf-8")
@@ -501,7 +501,8 @@ def _build_coach_and_venue_indexes(season_files: list[Path], cfg: LeagueConfig) 
         coach_hist = (
             json.loads(w_ch_src.read_text(encoding="utf-8")) if w_ch_src.exists() else {}
         )
-        th_data = {}
+        w_th_src = DATA_DIR / "women" / "tourney_history.json"
+        th_data = json.loads(w_th_src.read_text(encoding="utf-8")) if w_th_src.exists() else {}
 
     seed_lookup: dict[tuple[int, int], int] = {}
     for tid_s, tobj in th_data.items():
@@ -517,6 +518,8 @@ def _build_coach_and_venue_indexes(season_files: list[Path], cfg: LeagueConfig) 
         for r in rows:
             s_k = int(r["season"])
             tid_k = int(r["team_id"])
+            if r.get("seed") is None and (tid_k, s_k) in seed_lookup:
+                r["seed"] = seed_lookup[(tid_k, s_k)]
             existing_keys.add((cname.lower(), s_k, tid_k))
             rows_by_season_tid[(s_k, tid_k)].append(r)
 
