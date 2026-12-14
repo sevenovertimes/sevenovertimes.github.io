@@ -553,12 +553,58 @@
     const tLosses = (tourney.games || []).filter((x) => x.won === false).length;
     const bestSeed = (tourney.appearances || []).reduce((mn, a) => (a.seed != null && (mn == null || a.seed < mn) ? a.seed : mn), null);
 
+    // Classic Seven Overtimes record breakdowns (computed dynamically across ALL 20 seasons!)
+    const recGrp = { t25: [0, 0], t50: [0, 0], t100: [0, 0], t200: [0, 0], t201: [0, 0] };
+    const recSite = { home: [0, 0], away: [0, 0], neut: [0, 0] };
+    const recWp = { wp80: [0, 0], wp60: [0, 0], wp40: [0, 0], wp20: [0, 0], wp0: [0, 0] };
+    const recMo = { 11: [0, 0], 12: [0, 0], 1: [0, 0], 2: [0, 0], 3: [0, 0], 4: [0, 0] };
+
+    for (const x of enrichedGames) {
+      const idx = x.won ? 0 : 1;
+      // Record by Site (all games)
+      if (x.g.neut) recSite.neut[idx]++;
+      else if (x.isHome) recSite.home[idx]++;
+      else recSite.away[idx]++;
+
+      // Record vs Team Groupings (D1 games)
+      if (x.oppRank != null) {
+        if (x.oppRank <= 25) recGrp.t25[idx]++;
+        else if (x.oppRank <= 50) recGrp.t50[idx]++;
+        else if (x.oppRank <= 100) recGrp.t100[idx]++;
+        else if (x.oppRank <= 200) recGrp.t200[idx]++;
+        else recGrp.t201[idx]++;
+      }
+
+      // Record by Cumulative Win Prob bucket
+      if (x.myWp != null) {
+        if (x.myWp >= 0.8) recWp.wp80[idx]++;
+        else if (x.myWp >= 0.6) recWp.wp60[idx]++;
+        else if (x.myWp >= 0.4) recWp.wp40[idx]++;
+        else if (x.myWp >= 0.2) recWp.wp20[idx]++;
+        else recWp.wp0[idx]++;
+      }
+
+      // Record by Month
+      if (x.g.date && x.g.date.length >= 7) {
+        const mo = Number(x.g.date.slice(5, 7));
+        if (recMo[mo]) recMo[mo][idx]++;
+      }
+    }
+    const hasApr = recMo[4][0] + recMo[4][1] > 0;
+
+    const enrollVal = meta.undergrad_enrollment || meta.enrollment || "";
+    const nilHtml = meta.nil_url
+      ? `<a href="${esc(meta.nil_url)}" target="_blank" rel="noopener"><strong>${esc(meta.nil_name || "NIL Collective")} ↗</strong></a>`
+      : (meta.nil_name ? `<strong>${esc(meta.nil_name)}</strong>` : "");
+
     const metaPills = [
       arenaLabel ? `<div class="meta-item"><span class="meta-lbl">Arena</span><strong>${esc(arenaLabel)}</strong></div>` : "",
       coachName ? `<div class="meta-item"><span class="meta-lbl">Head Coach</span><strong>${esc(coachName)}</strong></div>` : "",
-      meta.twitter ? `<div class="meta-item"><span class="meta-lbl">X / Twitter</span><a href="https://x.com/${encodeURIComponent(meta.twitter)}" target="_blank" rel="noopener"><strong>@${esc(meta.twitter)}</strong></a></div>` : "",
-      meta.enrollment ? `<div class="meta-item"><span class="meta-lbl">Enrollment</span><strong>${esc(meta.enrollment)}</strong></div>` : "",
+      enrollVal ? `<div class="meta-item"><span class="meta-lbl">Undergrad Enrollment</span><strong>${esc(enrollVal)}</strong></div>` : "",
       meta.endowment ? `<div class="meta-item"><span class="meta-lbl">Endowment</span><strong>${esc(meta.endowment)}</strong></div>` : "",
+      nilHtml ? `<div class="meta-item"><span class="meta-lbl">NIL Collective</span>${nilHtml}</div>` : "",
+      meta.twitter ? `<div class="meta-item"><span class="meta-lbl">X / Twitter</span><a href="https://x.com/${encodeURIComponent(meta.twitter)}" target="_blank" rel="noopener"><strong>@${esc(meta.twitter)}</strong></a></div>` : "",
+      meta.uniform ? `<div class="meta-item"><span class="meta-lbl">Apparel</span><strong>${esc(meta.uniform)}</strong></div>` : "",
     ].filter(Boolean);
 
     const hasProj = team.proj_w != null && upcoming.length > 0;
@@ -600,6 +646,40 @@
         <div class="card kpi-card"><div class="kpi-label">Conference Record &amp; Projection</div><div class="kpi-value">${team.cw}-${team.cl}</div><div class="kpi-sub">${hasProj ? `Projected Conf: <strong>${projConfStr}</strong>` : `${esc(team.conf)} Final`}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Pace / Off-Def Efficiency</div><div class="kpi-value">${team.off_eff ? fmtDec(team.off_eff, 1) : fmtDec(team.pace, 1)}</div><div class="kpi-sub">${team.def_eff ? `Def Eff ${fmtDec(team.def_eff, 1)} · ` : ""}Pace ${fmtDec(team.pace, 1)} (#${team.pace_rank}) · eFG ${team.efg ? fmtPct(team.efg, 1) : "—"}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Distance Traveled</div><div class="kpi-value">${team.travel_miles != null ? Math.round(team.travel_miles).toLocaleString() + " mi" : "—"}</div><div class="kpi-sub">${team.travel_rank ? `Rank #${team.travel_rank}` : "—"} · ${team.travel_trips || 0} trips (avg ${team.travel_avg ? Math.round(team.travel_avg).toLocaleString() : 0} mi)</div></div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px">
+        <h3 class="section-title">Record Breakdowns (${season - 1}-${String(season).slice(-2)})</h3>
+        <div class="splits-grid">
+          <div class="split-box">
+            <div class="split-title">Record vs. Team Groupings</div>
+            <table class="split-table">
+              <thead><tr><th>vs. Top 25</th><th>vs. 26–50</th><th>vs. 51–100</th><th>vs. 101–200</th><th>vs. 201+</th></tr></thead>
+              <tbody><tr><td>${fmtWL(recGrp.t25)}</td><td>${fmtWL(recGrp.t50)}</td><td>${fmtWL(recGrp.t100)}</td><td>${fmtWL(recGrp.t200)}</td><td>${fmtWL(recGrp.t201)}</td></tr></tbody>
+            </table>
+          </div>
+          <div class="split-box">
+            <div class="split-title">Record by Site</div>
+            <table class="split-table">
+              <thead><tr><th>Home Games</th><th>Away Games</th><th>Neutral Site</th></tr></thead>
+              <tbody><tr><td>${fmtWL(recSite.home)}</td><td>${fmtWL(recSite.away)}</td><td>${fmtWL(recSite.neut)}</td></tr></tbody>
+            </table>
+          </div>
+          <div class="split-box">
+            <div class="split-title">Record by Win Prob (CumeWP)</div>
+            <table class="split-table">
+              <thead><tr><th>80%+</th><th>60–80%</th><th>40–60%</th><th>20–40%</th><th>&lt;20%</th></tr></thead>
+              <tbody><tr><td>${fmtWL(recWp.wp80)}</td><td>${fmtWL(recWp.wp60)}</td><td>${fmtWL(recWp.wp40)}</td><td>${fmtWL(recWp.wp20)}</td><td>${fmtWL(recWp.wp0)}</td></tr></tbody>
+            </table>
+          </div>
+          <div class="split-box">
+            <div class="split-title">Record by Month</div>
+            <table class="split-table">
+              <thead><tr><th>Nov</th><th>Dec</th><th>Jan</th><th>Feb</th><th>Mar</th>${hasApr ? "<th>Apr</th>" : ""}</tr></thead>
+              <tbody><tr><td>${fmtWL(recMo[11])}</td><td>${fmtWL(recMo[12])}</td><td>${fmtWL(recMo[1])}</td><td>${fmtWL(recMo[2])}</td><td>${fmtWL(recMo[3])}</td>${hasApr ? `<td>${fmtWL(recMo[4])}</td>` : ""}</tr></tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       ${
