@@ -300,8 +300,8 @@
                   <th data-sort="w" class="num m-hide">W-L</th>
                   <th data-sort="cw" class="num m-hide">Conf</th>
                   <th data-sort="rating" class="num m-hide">Rating</th>
-                  <th data-sort="avg_wp" class="num m-hide">Avg Win Prob</th>
-                  <th data-sort="sos" class="num"><span class="d-only">SOS</span><span class="m-only">SOS Rk</span></th>
+                  <th data-sort="avg_wp" class="num"><span class="d-only">Avg Win Prob</span><span class="m-only">Avg. Win Prob</span></th>
+                  <th data-sort="sos" class="num m-hide">SOS</th>
                   <th data-sort="pace" class="num m-hide">Pace</th>
                   <th data-sort="luck" class="num m-hide">Luck</th>
                   <th data-sort="efg" class="num m-hide">eFG%</th>
@@ -354,8 +354,8 @@
             <td class="num m-hide">${t.w}-${t.l}</td>
             <td class="num m-hide">${t.cw}-${t.cl}</td>
             <td class="num m-hide"><strong>${fmtDec(t.rating, 4)}</strong></td>
-            <td class="num m-hide">${fmtPct(t.avg_wp, 1)}<span class="sub-rank">${t.avg_wp_rank || ""}</span></td>
-            <td class="num"><span class="d-only">${fmtDec(t.sos, 3)}<span class="sub-rank">${t.sos_rank || ""}</span></span><span class="m-only"><strong>${t.sos_rank ? "#" + t.sos_rank : "—"}</strong></span></td>
+            <td class="num"><span class="d-only">${fmtPct(t.avg_wp, 1)}<span class="sub-rank">${t.avg_wp_rank || ""}</span></span><span class="m-only"><strong>${fmtPct(t.avg_wp, 1)}</strong></span></td>
+            <td class="num m-hide">${fmtDec(t.sos, 3)}<span class="sub-rank">${t.sos_rank || ""}</span></td>
             <td class="num m-hide">${fmtDec(t.pace, 1)}<span class="sub-rank">${t.pace_rank || ""}</span></td>
             <td class="num m-hide">${luckBadge(t.luck)}<span class="sub-rank">${t.luck_rank || ""}</span></td>
             <td class="num m-hide">${t.efg ? fmtPct(t.efg, 1) : "—"}</td>

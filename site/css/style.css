@@ -633,7 +633,7 @@ a.tree-node:hover {
   text-decoration: none;
 }
 
-/* Mobile-first Team Rankings layout (start with compact Rk / Team / SOS Rk, move KPI boxes below) */
+/* Mobile-first Team Rankings layout (start with compact Rk / Team / Avg. Win Prob, move KPI boxes below) */
 .rankings-layout {
   display: flex;
   flex-direction: column;
