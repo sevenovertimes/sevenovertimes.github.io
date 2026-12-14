@@ -402,6 +402,13 @@ def _build_coach_and_venue_indexes(season_files: list[Path]) -> None:
     coach_hist: dict[str, list[dict]] = (
         json.loads(ch_src.read_text(encoding="utf-8")) if ch_src.exists() else {}
     )
+    th_src = DATA_DIR / "tourney_history.json"
+    th_data = json.loads(th_src.read_text(encoding="utf-8")) if th_src.exists() else {}
+    seed_lookup: dict[tuple[int, int], int] = {}
+    for tid_s, tobj in th_data.items():
+        for app in tobj.get("appearances") or []:
+            if app.get("seed") is not None:
+                seed_lookup[(int(tid_s), int(app["season"]))] = int(app["seed"])
     # Index existing (coach_lower, season, team_id)
     existing_keys = set()
     coach_canon_by_lower = {}
@@ -444,7 +451,7 @@ def _build_coach_and_venue_indexes(season_files: list[Path]) -> None:
                         "rank": t.get("rank"),
                         "rating": t.get("rating"),
                         "sos_rank": t.get("sos_rank"),
-                        "seed": None,
+                        "seed": seed_lookup.get((int(t["team_id"]), s_num)),
                     })
 
         # Accumulate venue stats across all seasons
