@@ -1343,10 +1343,43 @@
     setActiveNav("conferences");
     const season = state.currentSeason;
     const data = await getSeason(season);
-    const confs = sortItems(data.conferences || [], state.confSort.sortKey, state.confSort.sortDir);
+    const pf = buildProjectedField(data, null);
+
+    // Count projected NCAA tournament bids & bubble teams by conference
+    const bidsByConf = new Map();
+    const bubbleByConf = new Map();
+    for (const t of pf.seeded) {
+      bidsByConf.set(t.conf, (bidsByConf.get(t.conf) || 0) + 1);
+    }
+    for (const t of [...pf.firstFourOut, ...pf.nextFourOut]) {
+      bubbleByConf.set(t.conf, (bubbleByConf.get(t.conf) || 0) + 1);
+    }
+
+    const enrichedConfs = (data.conferences || []).map((c) => ({
+      ...c,
+      proj_bids: bidsByConf.get(c.conf) || 0,
+      bubble: bubbleByConf.get(c.conf) || 0,
+    }));
+    const confs = sortItems(enrichedConfs, state.confSort.sortKey, state.confSort.sortDir);
+    const multiBid = [...enrichedConfs]
+      .filter((c) => c.proj_bids >= 2)
+      .sort((a, b) => b.proj_bids - a.proj_bids || a.rank - b.rank);
 
     $("#app").innerHTML = `
-      <h2 class="section-title">${season - 1}-${String(season).slice(-2)} Conference Rankings (${confs.length} Conferences)</h2>
+      <h2 class="section-title">${season - 1}-${String(season).slice(-2)} Conference Rankings &amp; Likely NCAA Bids (${confs.length} Conferences)</h2>
+      ${multiBid.length ? `
+        <div class="card" style="margin-bottom:16px">
+          <div style="font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted);margin-bottom:8px">
+            Projected Multi-Bid Conferences (68-Team Field)
+          </div>
+          <div class="resume-pills">
+            ${multiBid.map((c) => `<a class="resume-pill" href="#conference/${season}/${encodeURIComponent(c.conf)}" style="text-decoration:none;color:inherit">
+              <span class="meta-lbl">${esc(c.conf)}</span>
+              <strong>${c.proj_bids} ${c.proj_bids === 1 ? "bid" : "bids"}</strong>
+              ${c.bubble ? `<span style="font-size:.68rem;color:var(--text-muted)">+${c.bubble} bubble</span>` : ""}
+            </a>`).join("")}
+          </div>
+        </div>` : ""}
       <div class="table-wrap">
         <table class="data-table" id="conf-table">
           <thead>
@@ -1354,6 +1387,7 @@
               <th data-sort="rank">Rk</th>
               <th data-sort="conf">Conference</th>
               <th data-sort="teams" class="num">Teams</th>
+              <th data-sort="proj_bids" class="num">Likely Bids</th>
               <th data-sort="avg_rating" class="num">Avg Rating</th>
               <th data-sort="top3_rating" class="num">Top-3 Avg</th>
               <th data-sort="avg_wp" class="num">Avg Win Prob</th>
@@ -1369,6 +1403,9 @@
                   <td class="rank-num">${c.rank}</td>
                   <td><strong>${confLink(c.conf, season)}</strong></td>
                   <td class="num">${c.teams}</td>
+                  <td class="num">${c.proj_bids >= 2
+                    ? `<span class="badge badge-pos">${c.proj_bids}</span>`
+                    : `<span class="badge badge-neu">${c.proj_bids}</span>`}${c.bubble ? ` <span class="sub-rank">+${c.bubble} bub</span>` : ""}</td>
                   <td class="num"><strong>${fmtDec(c.avg_rating, 4)}</strong></td>
                   <td class="num">${fmtDec(c.top3_rating, 4)}</td>
                   <td class="num">${fmtPct(c.avg_wp, 1)}</td>
@@ -1401,6 +1438,13 @@
     const members = (data.teams || []).filter((t) => t.conf === confName);
     const cInfo = (data.conferences || []).find((c) => c.conf === confName);
 
+    const pf = buildProjectedField(data, null);
+    const seedByTid = new Map(pf.seeded.map((t) => [t.team_id, t]));
+    const ffoIds = new Set(pf.firstFourOut.map((t) => t.team_id));
+    const nfoIds = new Set(pf.nextFourOut.map((t) => t.team_id));
+    const confBids = pf.seeded.filter((t) => t.conf === confName);
+    const confBubble = [...pf.firstFourOut, ...pf.nextFourOut].filter((t) => t.conf === confName);
+
     $("#app").innerHTML = `
       <div style="margin-bottom:12px"><a href="#conferences">← All Conferences</a></div>
       <div class="card hero-card">
@@ -1411,6 +1455,7 @@
         ${
           cInfo
             ? `<div class="toolbar-group">
+                 <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)"><div class="kpi-label">Likely NCAA Bids</div><div class="kpi-value" style="font-size:1.25rem;color:var(--accent)">${confBids.length}${confBubble.length ? ` <span class="sub-rank">+${confBubble.length} bubble</span>` : ""}</div></div>
                  <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)"><div class="kpi-label">Avg Rating</div><div class="kpi-value" style="font-size:1.25rem">${fmtDec(cInfo.avg_rating, 4)}</div></div>
                  <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)"><div class="kpi-label">Top-3 Rating</div><div class="kpi-value" style="font-size:1.25rem">${fmtDec(cInfo.top3_rating, 4)}</div></div>
                  <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)"><div class="kpi-label">Avg SOS</div><div class="kpi-value" style="font-size:1.25rem">${fmtDec(cInfo.avg_sos, 3)}</div></div>
@@ -1423,26 +1468,37 @@
           <thead>
             <tr>
               <th>Nat Rk</th><th>Team</th><th class="num">W-L</th><th class="num">Conf</th>
+              <th class="num">Proj Conf</th><th>Projected Bid</th>
               <th class="num">Rating</th><th class="num">Avg WP</th><th class="num">SOS</th>
-              <th class="num">Pace</th><th class="num">Luck</th><th class="num">Conf Luck</th>
+              <th class="num">Luck</th>
             </tr>
           </thead>
           <tbody>
             ${members
-              .map(
-                (t) => `<tr>
+              .map((t) => {
+                const sb = seedByTid.get(t.team_id);
+                let bidCell = `<span style="color:var(--text-muted)">—</span>`;
+                if (sb) {
+                  bidCell = `<span class="badge ${sb.bidType === "Auto-Bid" ? "badge-pos" : "badge-neu"}">#${sb.seed} Seed${sb.bidType === "Auto-Bid" ? " (Auto)" : ""}${sb.isFirstFour ? " FF" : ""}</span>`;
+                } else if (ffoIds.has(t.team_id)) {
+                  bidCell = `<span class="badge badge-neg">First Four Out</span>`;
+                } else if (nfoIds.has(t.team_id)) {
+                  bidCell = `<span class="badge badge-neu">Next Four Out</span>`;
+                }
+                const projConf = t.proj_cw != null ? `${Math.round(t.proj_cw)}-${Math.round(t.proj_cl)}` : "—";
+                return `<tr>
                   <td class="rank-num">${t.rank}</td>
                   <td>${teamLink(t.team, t.team_id, season, t.logo)}</td>
                   <td class="num">${t.w}-${t.l}</td>
                   <td class="num">${t.cw}-${t.cl}</td>
+                  <td class="num">${projConf}</td>
+                  <td>${bidCell}</td>
                   <td class="num"><strong>${fmtDec(t.rating, 4)}</strong></td>
                   <td class="num">${fmtPct(t.avg_wp, 1)}</td>
                   <td class="num">${fmtDec(t.sos, 3)}</td>
-                  <td class="num">${fmtDec(t.pace, 1)}</td>
                   <td class="num">${luckBadge(t.luck)}</td>
-                  <td class="num">${luckBadge(t.conf_luck)}</td>
-                </tr>`
-              )
+                </tr>`;
+              })
               .join("")}
           </tbody>
         </table>
