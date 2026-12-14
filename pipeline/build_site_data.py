@@ -358,6 +358,9 @@ def _write_team_csv(season_obj: dict, path: Path):
         "rating", "avg_wp", "avg_wp_rank", "sos", "sos_rank",
         "pace", "pace_rank", "kp_pace", "luck", "luck_rank",
         "efg", "tp_pct", "fg_pct", "ft_pct", "to_rate", "off_eff", "def_eff",
+        "locks", "locks_pg", "lock_rate", "locks_rank", "stop_pct",
+        "crunch_games", "crunch_game_pct", "crunch_w", "crunch_l",
+        "crunch_poss_pct", "crunch_stop_pct", "crunch_locks", "crunch_lock_rate",
     ]
     with path.open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
@@ -494,7 +497,10 @@ def _build_coach_and_venue_indexes(season_files: list[Path], cfg: LeagueConfig) 
         th_src = DATA_DIR / "tourney_history.json"
         th_data = json.loads(th_src.read_text(encoding="utf-8")) if th_src.exists() else {}
     else:
-        coach_hist = {}
+        w_ch_src = DATA_DIR / "women" / "coach_history.json"
+        coach_hist = (
+            json.loads(w_ch_src.read_text(encoding="utf-8")) if w_ch_src.exists() else {}
+        )
         th_data = {}
 
     seed_lookup: dict[tuple[int, int], int] = {}
@@ -502,13 +508,17 @@ def _build_coach_and_venue_indexes(season_files: list[Path], cfg: LeagueConfig) 
         for app in tobj.get("appearances") or []:
             if app.get("seed") is not None:
                 seed_lookup[(int(tid_s), int(app["season"]))] = int(app["seed"])
-    # Index existing (coach_lower, season, team_id)
+    # Index existing (coach_lower, season, team_id) and (season, team_id) -> rows for enrichment
     existing_keys = set()
     coach_canon_by_lower = {}
+    rows_by_season_tid: dict[tuple[int, int], list[dict]] = defaultdict(list)
     for cname, rows in coach_hist.items():
         coach_canon_by_lower[cname.lower()] = cname
         for r in rows:
-            existing_keys.add((cname.lower(), int(r["season"]), int(r["team_id"])))
+            s_k = int(r["season"])
+            tid_k = int(r["team_id"])
+            existing_keys.add((cname.lower(), s_k, tid_k))
+            rows_by_season_tid[(s_k, tid_k)].append(r)
 
     # 2. Venue aggregator across all seasons
     venue_stats: dict[str, dict] = {}
@@ -520,8 +530,29 @@ def _build_coach_and_venue_indexes(season_files: list[Path], cfg: LeagueConfig) 
             continue
         obj = json.loads(sf.read_text(encoding="utf-8"))
 
-        # Merge live season coaches (2026+) into coach_history
-        if s_num >= 2026 or not cfg.use_men_archives:
+        # Enrich existing historical coach rows with SevenOvertimes rank/rating/sos_rank/conf W-L
+        for t in obj.get("teams") or []:
+            tid_i = int(t["team_id"])
+            matched_rows = rows_by_season_tid.get((s_num, tid_i)) or []
+            for r in matched_rows:
+                if r.get("rank") is None and t.get("rank") is not None:
+                    r["rank"] = t.get("rank")
+                if r.get("rating") is None and t.get("rating") is not None:
+                    r["rating"] = t.get("rating")
+                if r.get("sos_rank") is None and t.get("sos_rank") is not None:
+                    r["sos_rank"] = t.get("sos_rank")
+                if not r.get("conf") and t.get("conf"):
+                    r["conf"] = t.get("conf")
+                if len(matched_rows) == 1:
+                    if not r.get("cw") and not r.get("cl"):
+                        r["cw"] = t.get("cw", 0)
+                        r["cl"] = t.get("cl", 0)
+                    if not r.get("w") and not r.get("l"):
+                        r["w"] = t.get("w", 0)
+                        r["l"] = t.get("l", 0)
+
+        # Merge live season coaches (2027+) into coach_history (2008-2026 come from authoritative archive)
+        if s_num >= 2027:
             for t in obj.get("teams") or []:
                 cname = (t.get("coach") or "").strip()
                 if not cname:

@@ -237,6 +237,146 @@ def classify_quadrant(opp_rank: int | None, is_home: bool, is_neutral: bool) -> 
     return 4
 
 
+_LOCK_IGNORE_RE = re.compile(
+    r"\b(timeout|official tv|end of|start of|jump ball|substitution|subbing|technical|delay of game|ejected|steal|block)\b",
+    re.I,
+)
+_LOCK_DEF_RE = re.compile(r"\bdefensive rebound\b", re.I)
+_LOCK_OFF_RE = re.compile(
+    r"\b(made|missed|offensive rebound|turnover|layup|jumper|dunk|three point|free throw|shot clock|traveling|bad pass|lost ball|offensive foul)\b",
+    re.I,
+)
+
+
+def analyze_game_locks(
+    plays: list,
+    hid: int,
+    aid: int,
+    reg_periods: int = 2,
+) -> dict[int, dict] | None:
+    """
+    Segment a game's play-by-play into defensive possessions for home & away teams and compute:
+      - Defensive stops (0 points allowed on an opponent's possession)
+      - Locks (3 consecutive defensive stops, non-overlapping: 6 straight stops = 2 Locks)
+      - Crunch Time exposure & Crunch Time Locks (last 5:00 of regulation or OT with |margin| <= 5)
+    """
+    if not plays or len(plays) < 30 or not hid or not aid:
+        return None
+
+    other = {hid: aid, aid: hid}
+    possessions: list[tuple[int, int, int, bool]] = []  # (off_tid, def_tid, pts_scored, is_crunch)
+
+    cur_off: int | None = None
+    cur_per: int | None = None
+    start_score = (0, 0)
+    start_crunch = False
+    prev_hs, prev_as = 0, 0
+
+    def close_poss(end_hs: int, end_as: int) -> None:
+        nonlocal cur_off
+        if cur_off is None:
+            return
+        pts = (end_hs - start_score[0]) if cur_off == hid else (end_as - start_score[1])
+        possessions.append((cur_off, other[cur_off], max(0, pts), start_crunch))
+        cur_off = None
+
+    for p in plays:
+        per, mins_left, _margin, hs, as_, tid, _pid, txt = p
+        tl = (txt or "").lower()
+
+        if cur_per is not None and per != cur_per:
+            close_poss(prev_hs, prev_as)
+        cur_per = per
+
+        d_hs = hs - prev_hs
+        d_as = as_ - prev_as
+        play_off: int | None = None
+        if d_hs > 0 and d_as == 0:
+            play_off = hid
+        elif d_as > 0 and d_hs == 0:
+            play_off = aid
+        elif tid in other:
+            if _LOCK_IGNORE_RE.search(tl):
+                prev_hs, prev_as = hs, as_
+                continue
+            if _LOCK_DEF_RE.search(tl):
+                play_off = other[tid]
+            elif _LOCK_OFF_RE.search(tl):
+                play_off = tid
+
+        if play_off is None:
+            prev_hs, prev_as = hs, as_
+            continue
+
+        if cur_off is None:
+            cur_off = play_off
+            start_score = (prev_hs, prev_as)
+            start_crunch = (mins_left <= 5.0 or per > reg_periods) and abs(prev_hs - prev_as) <= 5
+        elif play_off != cur_off:
+            close_poss(prev_hs, prev_as)
+            cur_off = play_off
+            start_score = (prev_hs, prev_as)
+            start_crunch = (mins_left <= 5.0 or per > reg_periods) and abs(prev_hs - prev_as) <= 5
+
+        if tid in other and (("defensive rebound" in tl) or ("turnover" in tl and "foul" not in tl)):
+            close_poss(hs, as_)
+
+        prev_hs, prev_as = hs, as_
+
+    close_poss(prev_hs, prev_as)
+    if len(possessions) < 40:
+        return None
+
+    out: dict[int, dict] = {}
+    for tid in (hid, aid):
+        tot_poss = 0
+        def_poss = 0
+        def_stops = 0
+        locks = 0
+        consec = 0
+        crunch_poss = 0
+        crunch_def_poss = 0
+        crunch_def_stops = 0
+        crunch_locks = 0
+        in_crunch = False
+
+        for off_t, def_t, pts, is_cr in possessions:
+            tot_poss += 1
+            if is_cr:
+                crunch_poss += 1
+                in_crunch = True
+            if def_t == tid:
+                def_poss += 1
+                is_stop = (pts == 0)
+                if is_stop:
+                    def_stops += 1
+                    consec += 1
+                    if consec >= 3:
+                        locks += 1
+                        if is_cr:
+                            crunch_locks += 1
+                        consec = 0
+                else:
+                    consec = 0
+                if is_cr:
+                    crunch_def_poss += 1
+                    if is_stop:
+                        crunch_def_stops += 1
+
+        out[tid] = {
+            "tot_poss": tot_poss,
+            "def_poss": def_poss,
+            "def_stops": def_stops,
+            "locks": locks,
+            "crunch_game": 1 if in_crunch else 0,
+            "crunch_poss": crunch_poss,
+            "crunch_def_poss": crunch_def_poss,
+            "crunch_def_stops": crunch_def_stops,
+            "crunch_locks": crunch_locks,
+        }
+    return out
+
+
 def neutral_play_wp(mins_left: float, margin: int, sigma_40: float = SIGMA_40) -> float:
     """
     Smooth, symmetric, monotonic neutral-court win probability from scoreboard + clock.
@@ -622,6 +762,7 @@ def compute_season(
     longest_trip: dict[int, dict | None] = {}
 
     box_acc = defaultdict(lambda: defaultdict(float))
+    lock_acc = defaultdict(lambda: defaultdict(int))
     largest_leads = []
     home_results: dict[int, list[tuple[str, bool]]] = defaultdict(list)
     player_stats: dict[tuple[int, int], dict] = {}
@@ -718,9 +859,37 @@ def compute_season(
                 sum_conf_wp[hid] += h_wp
                 sum_conf_wp[aid] += (1.0 - h_wp)
 
-        # Boxscore + Play-by-Play WPA + Continuous Game Chart Export
+        # Boxscore + Play-by-Play WPA + Locks & Crunch Time + Continuous Game Chart Export
+        g_locks_h = None
+        g_locks_a = None
+        g_crunch = 0
         if gid in summaries:
             plays, box, players = summaries[gid]
+
+            glk = analyze_game_locks(plays, hid, aid, reg_periods=cfg.reg_periods)
+            if glk:
+                g_locks_h = glk[hid]["locks"]
+                g_locks_a = glk[aid]["locks"]
+                g_crunch = 1 if glk[hid]["crunch_game"] else 0
+                for tid, won_flag in ((hid, home_won), (aid, not home_won)):
+                    if tid in d1_ids:
+                        la = lock_acc[tid]
+                        st = glk[tid]
+                        la["gp"] += 1
+                        la["tot_poss"] += st["tot_poss"]
+                        la["def_poss"] += st["def_poss"]
+                        la["def_stops"] += st["def_stops"]
+                        la["locks"] += st["locks"]
+                        la["crunch_games"] += st["crunch_game"]
+                        if st["crunch_game"]:
+                            if won_flag:
+                                la["crunch_w"] += 1
+                            else:
+                                la["crunch_l"] += 1
+                        la["crunch_poss"] += st["crunch_poss"]
+                        la["crunch_def_poss"] += st["crunch_def_poss"]
+                        la["crunch_def_stops"] += st["crunch_def_stops"]
+                        la["crunch_locks"] += st["crunch_locks"]
 
             for tid_str, st in box.items():
                 tid = int(tid_str)
@@ -883,8 +1052,32 @@ def compute_season(
             "loc": g["location"],
             "h_mi": h_miles,
             "a_mi": a_miles,
+            "locks_h": g_locks_h,
+            "locks_a": g_locks_a,
+            "crunch": g_crunch,
             "chart": 1 if (export_game_charts and gid in summaries and len(summaries[gid][0]) >= 30) else 0,
         })
+
+    # --- Per-Team Roster Player Stats (all players on every D1 team, sorted by PPG desc) ---
+    roster_by_tid: dict[int, list[dict]] = defaultdict(list)
+    for p in player_stats.values():
+        gp = max(1, p["gp"])
+        roster_by_tid[p["tid"]].append({
+            "pid": p["pid"],
+            "name": p["name"],
+            "yr": p["yr"],
+            "pos": p["pos"],
+            "gp": p["gp"],
+            "mpg": round(p["min"] / gp, 1),
+            "ppg": round(p["pts"] / gp, 1),
+            "rpg": round(p["reb"] / gp, 1),
+            "apg": round(p["ast"] / gp, 1),
+            "spg": round(p["stl"] / gp, 1),
+            "bpg": round(p["blk"] / gp, 1),
+            "wpa": round(p["wpa"], 3),
+        })
+    for tid in roster_by_tid:
+        roster_by_tid[tid].sort(key=lambda x: (-x["ppg"], -x["wpa"], x["name"]))
 
     # --- Assemble Team Metrics Table ---
     team_list = []
@@ -919,6 +1112,23 @@ def compute_season(
         t_miles = round(travel_miles_tot[tid], 1)
         t_trips = travel_trips_cnt[tid]
         t_avg = round(t_miles / t_trips, 1) if t_trips > 0 else 0.0
+
+        la = lock_acc[tid]
+        lgp = la["gp"]
+        dposs = la["def_poss"]
+        tposs = la["tot_poss"]
+        cdposs = la["crunch_def_poss"]
+        locks_tot = la["locks"]
+        locks_pg = round(locks_tot / lgp, 2) if lgp > 0 else None
+        lock_rate = round(100.0 * locks_tot / dposs, 2) if dposs > 0 else None
+        stop_pct = round(la["def_stops"] / dposs, 4) if dposs > 0 else None
+        crunch_games = la["crunch_games"]
+        crunch_game_pct = round(crunch_games / lgp, 4) if lgp > 0 else None
+        crunch_poss = la["crunch_poss"]
+        crunch_poss_pct = round(crunch_poss / tposs, 4) if tposs > 0 else None
+        crunch_locks = la["crunch_locks"]
+        crunch_stop_pct = round(la["crunch_def_stops"] / cdposs, 4) if cdposs > 0 else None
+        crunch_lock_rate = round(100.0 * crunch_locks / cdposs, 2) if cdposs > 0 else None
 
         team_list.append({
             "team": tinfo["name"],
@@ -956,6 +1166,22 @@ def compute_season(
             "travel_trips": t_trips,
             "travel_avg": t_avg,
             "longest_trip": longest_trip.get(tid),
+            "locks": locks_tot if lgp > 0 else None,
+            "locks_pg": locks_pg,
+            "lock_rate": lock_rate,
+            "def_poss": dposs if lgp > 0 else None,
+            "stop_pct": stop_pct,
+            "crunch_games": crunch_games if lgp > 0 else None,
+            "crunch_game_pct": crunch_game_pct,
+            "crunch_w": la["crunch_w"] if lgp > 0 else None,
+            "crunch_l": la["crunch_l"] if lgp > 0 else None,
+            "crunch_poss": crunch_poss if lgp > 0 else None,
+            "crunch_poss_pct": crunch_poss_pct,
+            "crunch_def_poss": cdposs if lgp > 0 else None,
+            "crunch_stop_pct": crunch_stop_pct,
+            "crunch_locks": crunch_locks if lgp > 0 else None,
+            "crunch_lock_rate": crunch_lock_rate,
+            "roster": roster_by_tid.get(tid, []),
         })
 
     def _assign_rank(items, key, rank_key, reverse=True):
@@ -976,6 +1202,7 @@ def compute_season(
     _assign_rank(team_list, "pace", "pace_rank", reverse=True)
     _assign_rank(team_list, "luck", "luck_rank", reverse=True)
     _assign_rank(team_list, "travel_miles", "travel_rank", reverse=True)
+    _assign_rank(team_list, "lock_rate", "locks_rank", reverse=True)
 
     team_by_id = {t["team_id"]: t for t in team_list}
 

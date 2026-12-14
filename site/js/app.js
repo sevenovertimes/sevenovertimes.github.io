@@ -613,10 +613,11 @@
   async function renderTeam(seasonParam, teamParam) {
     setActiveNav("team");
     const season = Number(seasonParam) || state.currentSeason;
-    const [data, allMeta, allTourney] = await Promise.all([
+    const [data, allMeta, allTourney, allCoachHist] = await Promise.all([
       getSeason(season),
       getSchoolMeta(),
       getTourneyHistory(),
+      getCoachHistory(),
     ]);
     const decoded = decodeURIComponent(teamParam || "");
     const team =
@@ -631,7 +632,25 @@
 
     const meta = (allMeta && allMeta[String(team.team_id)]) || {};
     const tourney = (allTourney && allTourney[String(team.team_id)]) || { appearances: [], games: [] };
-    const coachName = team.coach || meta.coach || "";
+    // Resolve exact head coach for this specific season (so historical team pages show that year's coach, not today's)
+    let histCoachName = "";
+    if (allCoachHist) {
+      const seasonMatches = [];
+      for (const [cname, crows] of Object.entries(allCoachHist)) {
+        for (const cr of crows || []) {
+          if (Number(cr.season) === Number(season) && Number(cr.team_id) === Number(team.team_id)) {
+            seasonMatches.push({ cname, w: cr.w || 0 });
+          }
+        }
+      }
+      if (seasonMatches.length) {
+        seasonMatches.sort((a, b) => b.w - a.w);
+        histCoachName = seasonMatches[0].cname;
+      }
+    }
+    const coachName = season < state.manifest.current_season
+      ? (histCoachName || team.coach || "")
+      : (team.coach || histCoachName || meta.coach || "");
     const arenaLabel = meta.arena
       ? `${meta.arena}${meta.capacity ? ` (Cap. ${meta.capacity})` : ""}${meta.city && meta.state ? ` · ${meta.city}, ${meta.state}` : ""}`
       : (meta.city && meta.state ? `${meta.city}, ${meta.state}` : "");
@@ -729,7 +748,9 @@
       coachName ? `<div class="meta-item"><span class="meta-lbl">Head Coach</span>${coachLink(coachName)}</div>` : "",
       enrollVal ? `<div class="meta-item"><span class="meta-lbl">Undergrad Enrollment</span><strong>${esc(enrollVal)}</strong></div>` : "",
       meta.endowment ? `<div class="meta-item"><span class="meta-lbl">Endowment</span><strong>${esc(meta.endowment)}</strong></div>` : "",
-      meta.nil_budget ? `<div class="meta-item"><span class="meta-lbl">${IS_WOMEN ? "Est. WBB NIL Budget" : "Est. MBB NIL Budget"}</span><strong>${esc(meta.nil_budget)}</strong></div>` : "",
+      meta.nil_budget
+        ? `<div class="meta-item"><span class="meta-lbl">${IS_WOMEN ? "Est. WBB NIL Budget" : "Est. MBB NIL Budget"}</span><strong>${esc(meta.nil_budget)}</strong> <span style="font-size:.74rem"><a href="${meta.nil_source_url ? esc(meta.nil_source_url) : "#about/nil"}" ${meta.nil_source_url ? 'target="_blank" rel="noopener"' : ""} title="${esc(meta.nil_tier || "View NIL estimate methodology & sources")}">${meta.nil_source_url ? "Source ↗" : "Sources &amp; Methodology"}</a></span></div>`
+        : "",
       nilHtml ? `<div class="meta-item"><span class="meta-lbl">NIL Collective</span>${nilHtml}</div>` : "",
       meta.uniform ? `<div class="meta-item"><span class="meta-lbl">Apparel Deal</span><a href="#apparel/${encodeURIComponent(meta.uniform)}"><strong>${esc(meta.uniform)}</strong></a></div>` : "",
       meta.twitter ? `<div class="meta-item"><span class="meta-lbl">X / Twitter</span><a href="https://x.com/${encodeURIComponent(meta.twitter)}" target="_blank" rel="noopener"><strong>@${esc(meta.twitter)}</strong></a></div>` : "",
@@ -739,8 +760,22 @@
     const projOverallStr = hasProj ? `${Math.round(team.proj_w)}-${Math.round(team.proj_l)} (${fmtDec(team.proj_w, 1)}-${fmtDec(team.proj_l, 1)})` : `${team.w}-${team.l}`;
     const projConfStr = hasProj ? `${Math.round(team.proj_cw)}-${Math.round(team.proj_cl)} (${fmtDec(team.proj_cw, 1)}-${fmtDec(team.proj_cl, 1)})` : `${team.cw}-${team.cl}`;
 
+    const teamRoster = (team.roster && team.roster.length)
+      ? team.roster.slice()
+      : (data.players || [])
+          .filter((p) => (p.team_id && p.team_id === team.team_id) || (p.team && p.team.toLowerCase() === team.team.toLowerCase()))
+          .map((p) => ({ ...p, mpg: null, spg: null, bpg: null }));
+    const espnStatsUrl = `https://www.espn.com/${ESPN_SPORT_SLUG}/team/stats/_/id/${team.team_id}`;
+
     app.innerHTML = `
-      <div style="margin-bottom:12px"><a href="#rankings">← Back to ${season - 1}-${String(season).slice(-2)} Rankings</a></div>
+      <div class="toolbar" style="margin-bottom:12px">
+        <div><a href="#rankings">← Back to ${season - 1}-${String(season).slice(-2)} Rankings</a></div>
+        <div class="toolbar-group">
+          <a class="pill-btn" href="javascript:void(0)" id="jump-team-players" style="text-decoration:none">Player Stats ↓</a>
+          <a class="pill-btn" href="#players" onclick="window._filterPlayersForTeam('${esc(team.team).replace(/'/g, "\\'")}')" style="text-decoration:none">Player WPA →</a>
+          <a class="pill-btn" href="${espnStatsUrl}" target="_blank" rel="noopener" style="text-decoration:none">ESPN Team Stats ↗</a>
+        </div>
+      </div>
       <div class="card hero-card">
         <div style="display:flex;align-items:center;gap:16px">
           ${team.logo ? `<img class="team-logo-lg" src="${esc(team.logo)}" alt="">` : ""}
@@ -773,7 +808,17 @@
         <div class="card kpi-card"><div class="kpi-label">Overall Record &amp; Projection</div><div class="kpi-value">${team.w}-${team.l}</div><div class="kpi-sub">${hasProj ? `Projected Final: <strong>${projOverallStr}</strong>` : "Season Complete"}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Conference Record &amp; Projection</div><div class="kpi-value">${team.cw}-${team.cl}</div><div class="kpi-sub">${hasProj ? `Projected Conf: <strong>${projConfStr}</strong>` : `${esc(team.conf)} Final`}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Pace / Off-Def Efficiency</div><div class="kpi-value">${team.off_eff ? fmtDec(team.off_eff, 1) : fmtDec(team.pace, 1)}</div><div class="kpi-sub">${team.def_eff ? `Def Eff ${fmtDec(team.def_eff, 1)} · ` : ""}Pace ${fmtDec(team.pace, 1)} (#${team.pace_rank}) · eFG ${team.efg ? fmtPct(team.efg, 1) : "—"}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Distance Traveled</div><div class="kpi-value">${team.travel_miles != null ? Math.round(team.travel_miles).toLocaleString() + " mi" : "—"}</div><div class="kpi-sub">${team.travel_rank ? `Rank #${team.travel_rank}` : "—"} · ${team.travel_trips || 0} trips (avg ${team.travel_avg ? Math.round(team.travel_avg).toLocaleString() : 0} mi)</div></div>
+        <a class="card kpi-card kpi-card-link" href="#travel/${season}/${team.team_id}" title="View full D1 travel leaderboard &amp; #1 leader">
+          <div class="kpi-label">Distance Traveled</div>
+          <div class="kpi-value">${team.travel_miles != null ? Math.round(team.travel_miles).toLocaleString() + " mi" : "—"}</div>
+          <div class="kpi-sub">${team.travel_rank ? `Rank #${team.travel_rank}` : "—"} · ${team.travel_trips || 0} trips (avg ${team.travel_avg ? Math.round(team.travel_avg).toLocaleString() : 0} mi) · <strong>Leaderboard →</strong></div>
+        </a>
+        ${team.locks != null ? `
+        <a class="card kpi-card kpi-card-link" href="#locks/${season}/${team.team_id}" title="View full D1 Locks &amp; Crunch Time leaderboard">
+          <div class="kpi-label">Defensive Locks &amp; Crunch Time</div>
+          <div class="kpi-value">${team.locks} Locks <span style="font-size:.95rem;font-weight:700;color:var(--accent)">(${fmtDec(team.lock_rate, 1)}/100)</span></div>
+          <div class="kpi-sub">${team.locks_rank ? `#${team.locks_rank} in D1` : ""}${team.stop_pct != null ? ` · ${fmtPct(team.stop_pct, 1)} stops` : ""} · Crunch: ${team.crunch_games || 0}g (${team.crunch_game_pct != null ? fmtPct(team.crunch_game_pct, 0) : "0%"}${team.crunch_locks ? `, ${team.crunch_locks} Locks` : ""}) · <strong>Leaderboard →</strong></div>
+        </a>` : ""}
       </div>
 
       <div class="card" style="margin-bottom:18px">
@@ -878,6 +923,39 @@
           : ""
       }
 
+      <div class="card" id="team-players-card" style="margin-bottom:18px">
+        <div class="toolbar" style="margin-bottom:10px">
+          <h3 class="section-title" style="margin:0">${esc(team.team)} Player Stats (${season - 1}-${String(season).slice(-2)})</h3>
+          <div class="toolbar-group">
+            <a class="btn btn-secondary" href="#players" onclick="window._filterPlayersForTeam('${esc(team.team).replace(/'/g, "\\'")}')">Filter in Player WPA →</a>
+            <a class="btn btn-secondary" href="${espnStatsUrl}" target="_blank" rel="noopener">Full ESPN Stats ↗</a>
+          </div>
+        </div>
+        ${teamRoster.length
+          ? `<div class="table-wrap">
+               <table class="data-table" id="team-roster-table">
+                 <thead>
+                   <tr>
+                     <th data-rsort="name">Player</th>
+                     <th data-rsort="yr">Class</th>
+                     <th data-rsort="pos">Pos</th>
+                     <th data-rsort="gp" class="num">GP</th>
+                     <th data-rsort="mpg" class="num">MPG</th>
+                     <th data-rsort="ppg" class="num">PPG</th>
+                     <th data-rsort="rpg" class="num">RPG</th>
+                     <th data-rsort="apg" class="num">APG</th>
+                     <th data-rsort="spg" class="num">SPG</th>
+                     <th data-rsort="bpg" class="num">BPG</th>
+                     <th data-rsort="wpa" class="num">WPA</th>
+                   </tr>
+                 </thead>
+                 <tbody id="team-roster-tbody"></tbody>
+               </table>
+             </div>
+             ${!(team.roster && team.roster.length) ? `<div style="font-size:.78rem;color:var(--text-muted);margin-top:8px">Showing top national WPA qualifiers for ${esc(team.team)} in this archive season. <a href="${espnStatsUrl}" target="_blank" rel="noopener">View full roster stats on ESPN ↗</a></div>` : ""}`
+          : `<div class="empty-state">No per-player stats stored for ${esc(team.team)} in ${season - 1}-${String(season).slice(-2)}. <a href="${espnStatsUrl}" target="_blank" rel="noopener">View full roster &amp; player stats on ESPN ↗</a></div>`}
+      </div>
+
       <div class="card" style="margin-bottom:18px">
         <h3 class="section-title">Tournament Resume (${season - 1}-${String(season).slice(-2)})</h3>
         <div class="resume-pills">
@@ -974,7 +1052,7 @@
           <h3 class="section-title">Distance Traveled (${season - 1}-${String(season).slice(-2)})</h3>
           <div style="font-size:.86rem;color:var(--text-muted);margin-bottom:10px">
             Total one-way road &amp; neutral distance: <strong>${team.travel_miles != null ? Math.round(team.travel_miles).toLocaleString() : 0} miles</strong>
-            ${team.travel_rank ? `(National Rank <strong>#${team.travel_rank}</strong>)` : ""}
+            ${team.travel_rank ? `(<a href="#travel/${season}/${team.team_id}"><strong>National Rank #${team.travel_rank}</strong> — See #1 &amp; Full Leaderboard →</a>)` : `<a href="#travel/${season}/${team.team_id}">View Travel Leaderboard →</a>`}
             ${team.longest_trip ? `<br>Longest trip: <strong>${Math.round(team.longest_trip.miles).toLocaleString()} mi</strong> vs. ${esc(team.longest_trip.opp)} (${fmtDateShort(team.longest_trip.date)})` : ""}
           </div>
           <div class="table-wrap" style="max-height:320px;overflow:auto">
@@ -1032,6 +1110,61 @@
         </div>` : ""}
       </div>
     `;
+
+    const jumpPl = $("#jump-team-players");
+    if (jumpPl) {
+      jumpPl.addEventListener("click", () => {
+        const el = $("#team-players-card");
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+
+    if (teamRoster.length && $("#team-roster-tbody")) {
+      let rSortKey = "ppg";
+      let rSortDir = "desc";
+      const drawRoster = () => {
+        const list = teamRoster.slice().sort((a, b) => {
+          const va = a[rSortKey], vb = b[rSortKey];
+          if (typeof va === "string" || typeof vb === "string") {
+            return rSortDir === "asc"
+              ? String(va || "").localeCompare(String(vb || ""))
+              : String(vb || "").localeCompare(String(va || ""));
+          }
+          const d = (va != null ? Number(va) : -999) - (vb != null ? Number(vb) : -999);
+          return rSortDir === "asc" ? d : -d;
+        });
+        document.querySelectorAll("#team-roster-table thead th[data-rsort]").forEach((th) => {
+          th.classList.remove("sort-asc", "sort-desc");
+          if (th.dataset.rsort === rSortKey) th.classList.add(rSortDir === "asc" ? "sort-asc" : "sort-desc");
+        });
+        $("#team-roster-tbody").innerHTML = list.map((p) => {
+          const wpaVal = p.wpa != null ? Number(p.wpa) : null;
+          const wpaCls = wpaVal == null ? "badge-neu" : wpaVal >= 0 ? "badge-pos" : "badge-neg";
+          return `<tr>
+            <td><strong>${esc(p.name)}</strong></td>
+            <td>${p.yr ? `<span class="badge ${String(p.yr).toUpperCase() === "FR" ? "badge-pos" : "badge-neu"}">${esc(p.yr)}</span>` : "—"}</td>
+            <td>${esc(p.pos || "—")}</td>
+            <td class="num">${p.gp != null ? p.gp : "—"}</td>
+            <td class="num">${p.mpg != null ? fmtDec(p.mpg, 1) : "—"}</td>
+            <td class="num"><strong>${p.ppg != null ? fmtDec(p.ppg, 1) : "—"}</strong></td>
+            <td class="num">${p.rpg != null ? fmtDec(p.rpg, 1) : "—"}</td>
+            <td class="num">${p.apg != null ? fmtDec(p.apg, 1) : "—"}</td>
+            <td class="num">${p.spg != null ? fmtDec(p.spg, 1) : "—"}</td>
+            <td class="num">${p.bpg != null ? fmtDec(p.bpg, 1) : "—"}</td>
+            <td class="num">${wpaVal != null ? `<span class="badge ${wpaCls}">${fmtSigned(wpaVal, 3)}</span>` : "—"}</td>
+          </tr>`;
+        }).join("");
+      };
+      document.querySelectorAll("#team-roster-table thead th[data-rsort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const k = th.dataset.rsort;
+          if (rSortKey === k) rSortDir = rSortDir === "asc" ? "desc" : "asc";
+          else { rSortKey = k; rSortDir = k === "name" || k === "yr" || k === "pos" ? "asc" : "desc"; }
+          drawRoster();
+        });
+      });
+      drawRoster();
+    }
 
     if (hist.length >= 2 && window.Chart) {
       const ctx = $("#team-rank-chart").getContext("2d");
@@ -1700,6 +1833,10 @@
               <th data-sort="to_rate" class="num">TO%</th>
               <th data-sort="tpa_rate" class="num">3PA/FGA</th>
               <th data-sort="ast_rate" class="num">AST/FGM</th>
+              <th data-sort="lock_rate" class="num" title="Locks (3 straight defensive stops) per 100 defensive possessions">Locks/100</th>
+              <th data-sort="locks" class="num" title="Total Defensive Locks (3 consecutive stops)">Locks</th>
+              <th data-sort="crunch_game_pct" class="num" title="% of games entering Crunch Time (last 5 min or OT within 5 pts)">Crunch %</th>
+              <th data-sort="travel_miles" class="num">Travel (mi)</th>
             </tr>
           </thead>
           <tbody id="stats-tbody"></tbody>
@@ -1736,6 +1873,10 @@
             <td class="num">${t.to_rate ? fmtPct(t.to_rate, 1) : "—"}</td>
             <td class="num">${t.tpa_rate ? fmtPct(t.tpa_rate, 1) : "—"}</td>
             <td class="num">${t.ast_rate ? fmtPct(t.ast_rate, 1) : "—"}</td>
+            <td class="num">${t.lock_rate != null ? `<a href="#locks/${season}/${t.team_id}"><strong>${fmtDec(t.lock_rate, 1)}</strong></a><span class="sub-rank">${t.locks_rank ? "#" + t.locks_rank : ""}</span>` : "—"}</td>
+            <td class="num">${t.locks != null ? t.locks : "—"}</td>
+            <td class="num">${t.crunch_game_pct != null ? fmtPct(t.crunch_game_pct, 0) : "—"}</td>
+            <td class="num"><a href="#travel/${season}/${t.team_id}" title="View in Team Travel Leaderboard">${t.travel_miles != null ? Math.round(t.travel_miles).toLocaleString() : "—"}</a><span class="sub-rank">${t.travel_rank ? "#" + t.travel_rank : ""}</span></td>
           </tr>`
         )
         .join("");
@@ -1764,6 +1905,8 @@
       ["wpcalc", "Win Prob Calculator"],
       ["h2h", "Head-to-Head History (" + getSeasonSpan() + ")"],
       ["mascots", "Mascot Rankings"],
+      ["travel", "Team Travel"],
+      ["locks", "Locks & Crunch Time"],
       ["confmatrix", "Conf vs. Conf Matrix"],
       ["apparel", "Apparel Wars"],
       ["venues", "Venues & NBA Arenas"],
@@ -2031,6 +2174,10 @@
       `;
     } else if (state.toolTab === "mascots") {
       await renderMascotsContent(panel, season, data);
+    } else if (state.toolTab === "travel") {
+      await renderTravelContent(panel, season, data, null);
+    } else if (state.toolTab === "locks") {
+      await renderLocksContent(panel, season, data, null);
     } else if (state.toolTab === "apparel") {
       await renderApparelContent(panel, season, data, "");
     } else if (state.toolTab === "venues") {
@@ -2165,7 +2312,7 @@
     `;
   }
 
-  function renderAbout() {
+  function renderAbout(section) {
     setActiveNav("about");
     $("#app").innerHTML = `
       <div class="card prose">
@@ -2182,12 +2329,601 @@
           <li><strong>Luck:</strong> Defined simply as <code>Actual D1 Wins − Sum(Cumulative Win Probabilities)</code>, measuring how many games a team has won above or below what its play-by-play performance warranted.</li>
         </ol>
 
+        <h3 id="about-nil">Estimated NIL Budget Methodology &amp; Public Sources</h3>
+        <p>Because NCAA schools and third-party NIL collectives do not publish audited roster payrolls, the <strong>Est. MBB NIL Budget</strong> ranges displayed on team pages are <strong>tier-based estimates</strong> (Tier 1 National Contenders through Tier 5 Low-Majors) compiled from public media reporting and institutional athletics benchmarks:</p>
+        <ul>
+          <li><a href="https://knightnewhousedata.org/" target="_blank" rel="noopener"><strong>Knight-Newhouse College Athletics Database ↗</strong></a> — Public NCAA institutional athletics revenue &amp; spending disclosures.</li>
+          <li><a href="https://www.on3.com/nil/" target="_blank" rel="noopener"><strong>On3 NIL Collective &amp; Valuation Tracker ↗</strong></a> — Public collective tracking, roster valuations, and transfer-portal market reporting.</li>
+          <li><a href="https://www.cbssports.com/college-basketball/" target="_blank" rel="noopener"><strong>CBS Sports College Basketball Reporting ↗</strong></a> — Annual coaches' surveys and reported D1 roster spending tiers.</li>
+          <li><a href="https://www.espn.com/mens-college-basketball/" target="_blank" rel="noopener"><strong>ESPN College Basketball &amp; Revenue-Sharing Coverage ↗</strong></a> — Reporting on House v. NCAA revenue-share allocations and collective budgets.</li>
+        </ul>
+        <p style="font-size:.86rem;color:var(--text-muted)">Individual school collective links (when available) are shown directly alongside each team's NIL Collective entry on its team page. Women's NIL ranges are omitted until dedicated WBB benchmark sources are added.</p>
+
         <h3>Background</h3>
         <p>The original research behind this system was presented at the <strong>2012 MIT Sloan Sports Analytics Conference</strong>.</p>
         <p>Created by <strong>Mark Bashuk</strong> — born and raised in Atlanta, Georgia, Vanderbilt University alumnus (Mathematics &amp; Physics), former BI/ETL/Data Warehousing analyst at RaceTrac Petroleum and the Oakland Athletics.</p>
         <p>Follow on X/Twitter: <a href="https://x.com/SevenOvertimes" target="_blank" rel="noopener">@SevenOvertimes</a> &middot; Email: <a href="mailto:sevenovertimes@gmail.com">sevenovertimes@gmail.com</a></p>
       </div>
     `;
+    if (section === "nil") {
+      const el = $("#about-nil");
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  // ==================== LOCKS (3 CONSECUTIVE STOPS) & CRUNCH TIME ====================
+
+  async function renderLocksPage(seasonParam, teamParam) {
+    setActiveNav("tools");
+    const season = Number(seasonParam) || state.currentSeason;
+    if (season !== state.currentSeason && (state.manifest.seasons || []).includes(season)) {
+      state.currentSeason = season;
+      const sel = $("#season-select");
+      if (sel) sel.value = String(season);
+    }
+    const data = await getSeason(season);
+    const focusTid = teamParam ? decodeURIComponent(teamParam) : null;
+    const app = $("#app");
+    app.innerHTML = `
+      <div class="toolbar" style="margin-bottom:12px">
+        <div>
+          <a href="#tools" onclick="window._openTool('locks')">← All Analytics Tools</a>
+          ${focusTid ? ` · <a href="#team/${season}/${encodeURIComponent(focusTid)}">Back to Team Page</a>` : ""}
+        </div>
+        <div class="toolbar-group">
+          <label class="kpi-label" for="locks-season-jump">Season:</label>
+          <select id="locks-season-jump" class="select">
+            ${(state.manifest.seasons || []).map((s) => `<option value="${s}" ${s === season ? "selected" : ""}>${s - 1}-${String(s).slice(-2)}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      <div id="locks-page-body"></div>
+    `;
+    $("#locks-season-jump").addEventListener("change", (e) => {
+      const nextS = Number(e.target.value);
+      state.currentSeason = nextS;
+      const sel = $("#season-select");
+      if (sel) sel.value = String(nextS);
+      location.hash = focusTid ? `#locks/${nextS}/${encodeURIComponent(focusTid)}` : `#locks/${nextS}`;
+    });
+    await renderLocksContent($("#locks-page-body"), season, data, focusTid);
+  }
+
+  async function renderLocksContent(container, season, data, focusTeamId) {
+    const teams = (data.teams || []).filter((t) => t.locks != null);
+    if (!teams.length) {
+      container.innerHTML = `<div class="card empty-state"><strong>Locks &amp; Crunch Time</strong> play-by-play tracking is available for ESPN play-by-play seasons (e.g. 2026–27). Switch to the current season above!</div>`;
+      return;
+    }
+
+    const byRate = teams.slice().sort((a, b) => (b.lock_rate || 0) - (a.lock_rate || 0) || (b.locks || 0) - (a.locks || 0));
+    byRate.forEach((t, idx) => { if (!t.locks_rank) t.locks_rank = idx + 1; });
+
+    const topRate = byRate[0];
+    const topTotal = teams.slice().sort((a, b) => (b.locks || 0) - (a.locks || 0) || (b.lock_rate || 0) - (a.lock_rate || 0))[0];
+    const topCrunchLocks = teams.slice().sort((a, b) => (b.crunch_locks || 0) - (a.crunch_locks || 0) || (b.crunch_lock_rate || 0) - (a.crunch_lock_rate || 0))[0];
+    const topCrunchExp = teams.slice().sort((a, b) => (b.crunch_poss_pct || 0) - (a.crunch_poss_pct || 0) || (b.crunch_games || 0) - (a.crunch_games || 0))[0];
+    const confNames = [...new Set(teams.map((t) => t.conf).filter(Boolean))].sort();
+
+    const focused = focusTeamId
+      ? byRate.find((t) => String(t.team_id) === String(focusTeamId) || t.team.toLowerCase() === String(focusTeamId).toLowerCase())
+      : null;
+
+    let preset = "all"; // all | crunch_locks | crunch_exp
+    let query = "";
+    let confFilter = "";
+    let sortKey = "lock_rate";
+    let sortDir = "desc";
+
+    container.innerHTML = `
+      ${focused ? `
+        <div class="card" style="margin-bottom:16px;border-left:4px solid var(--accent);background:var(--accent-soft)">
+          <div class="toolbar" style="margin-bottom:0">
+            <div>
+              <div class="kpi-label">Selected Team Defensive Locks &amp; Crunch Time (${season - 1}-${String(season).slice(-2)})</div>
+              <div style="font-size:1.12rem;font-weight:800;margin-top:2px">
+                ${teamLink(focused.team, focused.team_id, season, focused.logo)} —
+                <span style="color:var(--accent)">#${focused.locks_rank} in D1</span>
+                (${focused.locks} Locks · ${fmtDec(focused.locks_pg, 1)}/g · ${fmtDec(focused.lock_rate, 1)} per 100 def poss · ${fmtPct(focused.stop_pct, 1)} stop rate)
+              </div>
+              <div style="font-size:.84rem;color:var(--text-muted);margin-top:2px">
+                Crunch Time: <strong>${focused.crunch_games || 0} games</strong> (${fmtPct(focused.crunch_game_pct, 1)}, ${focused.crunch_w || 0}-${focused.crunch_l || 0}) ·
+                ${fmtPct(focused.crunch_poss_pct, 1)} of all possessions ·
+                <strong>${focused.crunch_locks || 0} Crunch Locks</strong>${focused.crunch_stop_pct != null ? ` (${fmtPct(focused.crunch_stop_pct, 1)} Crunch Stop %)` : ""}
+              </div>
+            </div>
+            <div class="toolbar-group"><a class="btn btn-secondary" href="#team/${season}/${focused.team_id}">Team Page →</a></div>
+          </div>
+        </div>` : ""}
+
+      <div class="kpi-grid">
+        <a class="card kpi-card kpi-card-link" href="#team/${season}/${topRate.team_id}">
+          <div class="kpi-label">#1 Locks / 100 Def Poss</div>
+          <div class="kpi-value">${esc(topRate.team)}</div>
+          <div class="kpi-sub"><strong>${fmtDec(topRate.lock_rate, 1)} / 100</strong> · ${topRate.locks} Locks (${fmtDec(topRate.locks_pg, 1)}/g) · ${fmtPct(topRate.stop_pct, 1)} stops</div>
+        </a>
+        <a class="card kpi-card kpi-card-link" href="#team/${season}/${topTotal.team_id}">
+          <div class="kpi-label">Most Total Locks</div>
+          <div class="kpi-value">${esc(topTotal.team)}</div>
+          <div class="kpi-sub"><strong>${topTotal.locks} Locks</strong> · ${fmtDec(topTotal.locks_pg, 1)}/g · ${fmtDec(topTotal.lock_rate, 1)}/100 poss</div>
+        </a>
+        <a class="card kpi-card kpi-card-link" href="#team/${season}/${topCrunchLocks.team_id}">
+          <div class="kpi-label">Most Crunch Time Locks</div>
+          <div class="kpi-value">${esc(topCrunchLocks.team)}</div>
+          <div class="kpi-sub"><strong>${topCrunchLocks.crunch_locks || 0} Crunch Locks</strong> (${topCrunchLocks.crunch_w || 0}-${topCrunchLocks.crunch_l || 0} in Crunch Time)</div>
+        </a>
+        <a class="card kpi-card kpi-card-link" href="#team/${season}/${topCrunchExp.team_id}">
+          <div class="kpi-label">Most Time in Crunch Time</div>
+          <div class="kpi-value">${esc(topCrunchExp.team)}</div>
+          <div class="kpi-sub"><strong>${fmtPct(topCrunchExp.crunch_poss_pct, 1)}</strong> of possessions · ${topCrunchExp.crunch_games || 0} games (${fmtPct(topCrunchExp.crunch_game_pct, 0)})</div>
+        </a>
+      </div>
+
+      <div class="card">
+        <div class="toolbar" style="margin-bottom:8px">
+          <h3 class="section-title" style="margin:0">Defensive Locks &amp; Crunch Time (${season - 1}-${String(season).slice(-2)} ${IS_WOMEN ? "Women's" : "Men's"})</h3>
+          <div class="toolbar-group">
+            <button class="pill-btn active" data-lpreset="all" type="button">Locks / 100 Poss</button>
+            <button class="pill-btn" data-lpreset="crunch_locks" type="button">Crunch Time Locks</button>
+            <button class="pill-btn" data-lpreset="crunch_exp" type="button">Most Crunch Time</button>
+          </div>
+        </div>
+        <div style="font-size:.8rem;color:var(--text-muted);margin-bottom:12px">
+          <strong>Lock</strong> = 3 consecutive defensive stops (0 points allowed on 3 straight opponent possessions, non-overlapping).
+          <strong>Crunch Time</strong> = final 5:00 of regulation or any OT with score margin within 5 points.
+        </div>
+        <div class="toolbar" style="margin-bottom:10px">
+          <div class="toolbar-group">
+            <input id="lk-search" class="input" type="search" placeholder="Search team or conference..." />
+            <select id="lk-conf" class="select">
+              <option value="">All Conferences (${confNames.length})</option>
+              ${confNames.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="locks-table">
+            <thead>
+              <tr>
+                <th data-lsort="locks_rank">Rk</th>
+                <th data-lsort="team">Team</th>
+                <th data-lsort="conf">Conf</th>
+                <th data-lsort="locks" class="num">Locks</th>
+                <th data-lsort="locks_pg" class="num">Locks/G</th>
+                <th data-lsort="lock_rate" class="num">Locks/100</th>
+                <th data-lsort="stop_pct" class="num">Def Stop %</th>
+                <th data-lsort="crunch_game_pct" class="num">Crunch Games</th>
+                <th data-lsort="crunch_w" class="num">Crunch W-L</th>
+                <th data-lsort="crunch_poss_pct" class="num">Crunch Poss %</th>
+                <th data-lsort="crunch_stop_pct" class="num">Crunch Stop %</th>
+                <th data-lsort="crunch_locks" class="num">Crunch Locks</th>
+                <th data-lsort="crunch_lock_rate" class="num">Crunch L/100</th>
+              </tr>
+            </thead>
+            <tbody id="locks-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    function drawRows() {
+      const q = query.trim().toLowerCase();
+      let list = byRate.filter((t) => {
+        if (q && !t.team.toLowerCase().includes(q) && !t.conf.toLowerCase().includes(q)) return false;
+        if (confFilter && t.conf !== confFilter) return false;
+        return true;
+      });
+      list.sort((a, b) => {
+        const va = a[sortKey], vb = b[sortKey];
+        if (typeof va === "string" || typeof vb === "string") {
+          return sortDir === "asc" ? String(va || "").localeCompare(String(vb || "")) : String(vb || "").localeCompare(String(va || ""));
+        }
+        const na = va != null ? Number(va) : -999;
+        const nb = vb != null ? Number(vb) : -999;
+        if (na !== nb) return sortDir === "asc" ? na - nb : nb - na;
+        return (b.lock_rate || 0) - (a.lock_rate || 0);
+      });
+      container.querySelectorAll("#locks-table thead th[data-lsort]").forEach((th) => {
+        th.classList.remove("sort-asc", "sort-desc");
+        if (th.dataset.lsort === sortKey) th.classList.add(sortDir === "asc" ? "sort-asc" : "sort-desc");
+      });
+      $("#locks-tbody", container).innerHTML = list.map((t, i) => {
+        const isFocus = focused && t.team_id === focused.team_id;
+        return `<tr ${isFocus ? 'style="background:var(--accent-soft);font-weight:700"' : ""}>
+          <td class="rank-num">${sortKey === "lock_rate" && sortDir === "desc" && !q && !confFilter ? "#" + t.locks_rank : i + 1}</td>
+          <td>${teamLink(t.team, t.team_id, season, t.logo)}</td>
+          <td>${confLink(t.conf, season)}</td>
+          <td class="num"><strong>${t.locks}</strong></td>
+          <td class="num">${fmtDec(t.locks_pg, 2)}</td>
+          <td class="num"><strong>${fmtDec(t.lock_rate, 1)}</strong></td>
+          <td class="num">${t.stop_pct != null ? fmtPct(t.stop_pct, 1) : "—"}</td>
+          <td class="num">${t.crunch_games || 0} <span class="sub-rank">(${t.crunch_game_pct != null ? fmtPct(t.crunch_game_pct, 0) : "0%"})</span></td>
+          <td class="num">${t.crunch_games ? `${t.crunch_w || 0}-${t.crunch_l || 0}` : "—"}</td>
+          <td class="num">${t.crunch_poss_pct != null ? fmtPct(t.crunch_poss_pct, 1) : "0.0%"}</td>
+          <td class="num">${t.crunch_stop_pct != null ? fmtPct(t.crunch_stop_pct, 1) : "—"}</td>
+          <td class="num"><strong>${t.crunch_locks || 0}</strong></td>
+          <td class="num">${t.crunch_lock_rate != null ? fmtDec(t.crunch_lock_rate, 1) : "—"}</td>
+        </tr>`;
+      }).join("") || `<tr><td colspan="13" class="empty-state">No teams match your filter.</td></tr>`;
+    }
+
+    container.querySelectorAll("[data-lpreset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        preset = btn.dataset.lpreset;
+        container.querySelectorAll("[data-lpreset]").forEach((b) => b.classList.toggle("active", b.dataset.lpreset === preset));
+        if (preset === "all") { sortKey = "lock_rate"; sortDir = "desc"; }
+        else if (preset === "crunch_locks") { sortKey = "crunch_locks"; sortDir = "desc"; }
+        else { sortKey = "crunch_poss_pct"; sortDir = "desc"; }
+        drawRows();
+      });
+    });
+    $("#lk-search", container).addEventListener("input", (e) => { query = e.target.value; drawRows(); });
+    $("#lk-conf", container).addEventListener("change", (e) => { confFilter = e.target.value; drawRows(); });
+    container.querySelectorAll("#locks-table thead th[data-lsort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const k = th.dataset.lsort;
+        if (sortKey === k) sortDir = sortDir === "asc" ? "desc" : "asc";
+        else { sortKey = k; sortDir = k === "locks_rank" || k === "team" || k === "conf" ? "asc" : "desc"; }
+        drawRows();
+      });
+    });
+    drawRows();
+  }
+
+  // ==================== TEAM TRAVEL LEADERBOARD & ALL-TIME ARCHIVE ====================
+
+  async function renderTravelPage(seasonParam, teamParam) {
+    setActiveNav("tools");
+    const season = Number(seasonParam) || state.currentSeason;
+    if (season !== state.currentSeason && (state.manifest.seasons || []).includes(season)) {
+      state.currentSeason = season;
+      const sel = $("#season-select");
+      if (sel) sel.value = String(season);
+    }
+    const data = await getSeason(season);
+    const focusTid = teamParam ? decodeURIComponent(teamParam) : null;
+    const app = $("#app");
+    app.innerHTML = `
+      <div class="toolbar" style="margin-bottom:12px">
+        <div>
+          <a href="#tools" onclick="window._openTool('travel')">← All Analytics Tools</a>
+          ${focusTid ? ` · <a href="#team/${season}/${encodeURIComponent(focusTid)}">Back to Team Page</a>` : ""}
+        </div>
+        <div class="toolbar-group">
+          <label class="kpi-label" for="travel-season-jump">Season:</label>
+          <select id="travel-season-jump" class="select">
+            ${(state.manifest.seasons || []).map((s) => `<option value="${s}" ${s === season ? "selected" : ""}>${s - 1}-${String(s).slice(-2)}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      <div id="travel-page-body"></div>
+    `;
+    $("#travel-season-jump").addEventListener("change", (e) => {
+      const nextS = Number(e.target.value);
+      state.currentSeason = nextS;
+      const sel = $("#season-select");
+      if (sel) sel.value = String(nextS);
+      location.hash = focusTid ? `#travel/${nextS}/${encodeURIComponent(focusTid)}` : `#travel/${nextS}`;
+    });
+    await renderTravelContent($("#travel-page-body"), season, data, focusTid);
+  }
+
+  async function renderTravelContent(container, season, data, focusTeamId) {
+    const teams = (data.teams || []).map((t) => ({
+      ...t,
+      travel_miles: t.travel_miles != null ? Number(t.travel_miles) : 0,
+      travel_trips: t.travel_trips != null ? Number(t.travel_trips) : 0,
+      travel_avg: t.travel_avg != null ? Number(t.travel_avg) : 0,
+      longest_miles: t.longest_trip && t.longest_trip.miles ? Number(t.longest_trip.miles) : 0,
+    }));
+    const byMiles = teams.slice().sort((a, b) => b.travel_miles - a.travel_miles || a.team.localeCompare(b.team));
+    byMiles.forEach((t, idx) => { if (!t.travel_rank) t.travel_rank = idx + 1; });
+
+    const leader = byMiles[0];
+    const longestTeam = teams.slice().sort((a, b) => b.longest_miles - a.longest_miles)[0];
+    const confMap = new Map();
+    for (const t of teams) {
+      if (!t.conf) continue;
+      if (!confMap.has(t.conf)) confMap.set(t.conf, { conf: t.conf, teams: 0, totalMiles: 0, totalTrips: 0, topTeam: t });
+      const c = confMap.get(t.conf);
+      c.teams++;
+      c.totalMiles += t.travel_miles;
+      c.totalTrips += t.travel_trips;
+      if (t.travel_miles > c.topTeam.travel_miles) c.topTeam = t;
+    }
+    const confList = [...confMap.values()]
+      .map((c) => ({ ...c, avgMiles: c.totalMiles / Math.max(1, c.teams), avgTrips: c.totalTrips / Math.max(1, c.teams) }))
+      .sort((a, b) => b.avgMiles - a.avgMiles);
+    const topConf = confList[0];
+    const d1AvgMiles = teams.reduce((s, t) => s + t.travel_miles, 0) / Math.max(1, teams.length);
+    const d1AvgTrips = teams.reduce((s, t) => s + t.travel_trips, 0) / Math.max(1, teams.length);
+    const confNames = [...confMap.keys()].sort();
+
+    const focused = focusTeamId
+      ? byMiles.find((t) => String(t.team_id) === String(focusTeamId) || t.team.toLowerCase() === String(focusTeamId).toLowerCase())
+      : null;
+
+    let mode = "season"; // season | conf | alltime
+    let query = "";
+    let confFilter = "";
+    let sortKey = "travel_miles";
+    let sortDir = "desc";
+
+    container.innerHTML = `
+      ${focused ? `
+        <div class="card" style="margin-bottom:16px;border-left:4px solid var(--accent);background:var(--accent-soft)">
+          <div class="toolbar" style="margin-bottom:0">
+            <div>
+              <div class="kpi-label">Selected Team Travel Standing (${season - 1}-${String(season).slice(-2)})</div>
+              <div style="font-size:1.15rem;font-weight:800;margin-top:2px">
+                ${teamLink(focused.team, focused.team_id, season, focused.logo)} —
+                <span style="color:var(--accent)">#${focused.travel_rank} in D1</span>
+                (${Math.round(focused.travel_miles).toLocaleString()} mi across ${focused.travel_trips} trips · avg ${Math.round(focused.travel_avg).toLocaleString()} mi)
+              </div>
+              <div style="font-size:.84rem;color:var(--text-muted);margin-top:2px">
+                ${leader && focused.team_id === leader.team_id
+                  ? `<strong>#1 Most Traveled Team in D1</strong> this season!`
+                  : (leader ? `Trailing #1 <strong>${esc(leader.team)}</strong> (${Math.round(leader.travel_miles).toLocaleString()} mi) by <strong>${Math.round(leader.travel_miles - focused.travel_miles).toLocaleString()} mi</strong>` : "")}
+                ${focused.longest_trip ? ` · Longest trip: <strong>${Math.round(focused.longest_trip.miles).toLocaleString()} mi</strong> vs. ${esc(focused.longest_trip.opp)}` : ""}
+              </div>
+            </div>
+            <div class="toolbar-group">
+              <a class="btn btn-secondary" href="#team/${season}/${focused.team_id}">Team Page →</a>
+            </div>
+          </div>
+        </div>` : ""}
+
+      <div class="kpi-grid">
+        ${leader ? `
+          <a class="card kpi-card kpi-card-link" href="#team/${season}/${leader.team_id}">
+            <div class="kpi-label">#1 Most Traveled (${season - 1}-${String(season).slice(-2)})</div>
+            <div class="kpi-value">${esc(leader.team)}</div>
+            <div class="kpi-sub"><strong>${Math.round(leader.travel_miles).toLocaleString()} mi</strong> · ${leader.travel_trips} trips · ${esc(leader.conf)}</div>
+          </a>` : ""}
+        ${longestTeam && longestTeam.longest_trip ? `
+          <a class="card kpi-card kpi-card-link" href="#team/${season}/${longestTeam.team_id}">
+            <div class="kpi-label">Longest Single Trip</div>
+            <div class="kpi-value">${Math.round(longestTeam.longest_trip.miles).toLocaleString()} mi</div>
+            <div class="kpi-sub">${esc(longestTeam.team)} vs. ${esc(longestTeam.longest_trip.opp)} (${fmtDateShort(longestTeam.longest_trip.date)})</div>
+          </a>` : ""}
+        ${topConf ? `
+          <a class="card kpi-card kpi-card-link" href="#conference/${season}/${encodeURIComponent(topConf.conf)}">
+            <div class="kpi-label">Most Traveled Conference</div>
+            <div class="kpi-value">${esc(topConf.conf)}</div>
+            <div class="kpi-sub">Avg ${Math.round(topConf.avgMiles).toLocaleString()} mi/team (${topConf.teams} teams)</div>
+          </a>` : ""}
+        <div class="card kpi-card">
+          <div class="kpi-label">D1 Average Travel</div>
+          <div class="kpi-value">${Math.round(d1AvgMiles).toLocaleString()} mi</div>
+          <div class="kpi-sub">Avg ${d1AvgTrips.toFixed(1)} road/neutral trips per team</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="toolbar" style="margin-bottom:12px">
+          <h3 class="section-title" style="margin:0">Team Travel Distance (${season - 1}-${String(season).slice(-2)} ${IS_WOMEN ? "Women's" : "Men's"})</h3>
+          <div class="toolbar-group">
+            <button class="pill-btn active" data-tmode="season" type="button">${season - 1}-${String(season).slice(-2)} Leaderboard</button>
+            <button class="pill-btn" data-tmode="conf" type="button">By Conference</button>
+            <button class="pill-btn" data-tmode="alltime" type="button">Past Years &amp; Records (${getSeasonSpan()})</button>
+          </div>
+        </div>
+        <div id="travel-panel-body"></div>
+      </div>
+    `;
+
+    function renderSeasonView() {
+      const host = $("#travel-panel-body", container);
+      host.innerHTML = `
+        <div class="toolbar" style="margin-bottom:10px">
+          <div class="toolbar-group">
+            <input id="tr-search" class="input" type="search" placeholder="Search team or conference..." value="${esc(query)}" />
+            <select id="tr-conf" class="select">
+              <option value="">All Conferences (${confNames.length})</option>
+              ${confNames.map((c) => `<option value="${esc(c)}" ${confFilter === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+            </select>
+          </div>
+          <div style="font-size:.8rem;color:var(--text-muted)">One-way great-circle road &amp; neutral distance (use top season selector for any year)</div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="travel-table">
+            <thead>
+              <tr>
+                <th data-tsort="travel_rank">Travel Rk</th>
+                <th data-tsort="team">Team</th>
+                <th data-tsort="conf">Conf</th>
+                <th data-tsort="w" class="num">W-L</th>
+                <th data-tsort="travel_miles" class="num">Total Miles</th>
+                <th data-tsort="travel_trips" class="num">Trips</th>
+                <th data-tsort="travel_avg" class="num">Avg Trip</th>
+                <th data-tsort="longest_miles" class="num">Longest Trip</th>
+                <th data-tsort="rank" class="num">Overall Rk</th>
+              </tr>
+            </thead>
+            <tbody id="travel-tbody"></tbody>
+          </table>
+        </div>
+      `;
+
+      function drawRows() {
+        const q = query.trim().toLowerCase();
+        let list = byMiles.filter((t) => {
+          if (q && !t.team.toLowerCase().includes(q) && !t.conf.toLowerCase().includes(q)) return false;
+          if (confFilter && t.conf !== confFilter) return false;
+          return true;
+        });
+        list.sort((a, b) => {
+          let va = a[sortKey], vb = b[sortKey];
+          if (typeof va === "string") return sortDir === "asc" ? va.localeCompare(vb) : vb.localeCompare(va);
+          const d = (va || 0) - (vb || 0);
+          return sortDir === "asc" ? d : -d;
+        });
+        host.querySelectorAll("#travel-table thead th[data-tsort]").forEach((th) => {
+          th.classList.remove("sort-asc", "sort-desc");
+          if (th.dataset.tsort === sortKey) th.classList.add(sortDir === "asc" ? "sort-asc" : "sort-desc");
+        });
+        $("#travel-tbody", host).innerHTML = list.map((t) => {
+          const isFocus = focused && t.team_id === focused.team_id;
+          const lt = t.longest_trip;
+          return `<tr ${isFocus ? 'style="background:var(--accent-soft);font-weight:700"' : ""}>
+            <td class="rank-num">#${t.travel_rank}</td>
+            <td>${teamLink(t.team, t.team_id, season, t.logo)}</td>
+            <td>${confLink(t.conf, season)}</td>
+            <td class="num">${t.w}-${t.l}</td>
+            <td class="num"><strong>${Math.round(t.travel_miles).toLocaleString()}</strong></td>
+            <td class="num">${t.travel_trips}</td>
+            <td class="num">${Math.round(t.travel_avg).toLocaleString()} mi</td>
+            <td class="num">${lt ? `<strong>${Math.round(lt.miles).toLocaleString()}</strong> <span class="sub-rank">vs ${esc(lt.opp)}</span>` : "—"}</td>
+            <td class="num">#${t.rank}</td>
+          </tr>`;
+        }).join("") || `<tr><td colspan="9" class="empty-state">No teams match your filter.</td></tr>`;
+      }
+
+      $("#tr-search", host).addEventListener("input", (e) => { query = e.target.value; drawRows(); });
+      $("#tr-conf", host).addEventListener("change", (e) => { confFilter = e.target.value; drawRows(); });
+      host.querySelectorAll("#travel-table thead th[data-tsort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const k = th.dataset.tsort;
+          if (sortKey === k) sortDir = sortDir === "asc" ? "desc" : "asc";
+          else { sortKey = k; sortDir = k === "travel_rank" || k === "rank" || k === "team" || k === "conf" ? "asc" : "desc"; }
+          drawRows();
+        });
+      });
+      drawRows();
+    }
+
+    function renderConfView() {
+      const host = $("#travel-panel-body", container);
+      host.innerHTML = `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th><th>Conference</th><th class="num">Teams</th>
+                <th class="num">Avg Miles / Team</th><th class="num">Avg Trips</th>
+                <th class="num">Combined Miles</th><th>Most Traveled Team</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${confList.map((c, i) => `<tr>
+                <td class="rank-num">${i + 1}</td>
+                <td>${confLink(c.conf, season)}</td>
+                <td class="num">${c.teams}</td>
+                <td class="num"><strong>${Math.round(c.avgMiles).toLocaleString()} mi</strong></td>
+                <td class="num">${c.avgTrips.toFixed(1)}</td>
+                <td class="num">${Math.round(c.totalMiles).toLocaleString()}</td>
+                <td>${teamLink(c.topTeam.team, c.topTeam.team_id, season, c.topTeam.logo)} <span class="sub-rank">(${Math.round(c.topTeam.travel_miles).toLocaleString()} mi)</span></td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    async function renderAllTimeView() {
+      const host = $("#travel-panel-body", container);
+      host.innerHTML = `<div class="loading">Loading travel history across all ${state.manifest.seasons.length} tracked seasons (${getSeasonSpan()})...</div>`;
+      const seasonLeaders = [];
+      const allSeasonsRows = [];
+      const cumByTeam = new Map();
+      const allLongest = [];
+
+      for (const s of state.manifest.seasons) {
+        const sd = await getSeason(s);
+        const ts = (sd.teams || []).filter((t) => (t.travel_miles || 0) > 0);
+        if (!ts.length) continue;
+        ts.sort((a, b) => (b.travel_miles || 0) - (a.travel_miles || 0));
+        const top = ts[0];
+        seasonLeaders.push({ season: s, team: top });
+        for (const t of ts) {
+          allSeasonsRows.push({ season: s, team: t });
+          const key = String(t.team_id || t.team);
+          if (!cumByTeam.has(key)) cumByTeam.set(key, { tid: t.team_id, team: t.team, conf: t.conf, miles: 0, trips: 0, seasons: 0, bestSeason: s, bestMiles: 0 });
+          const acc = cumByTeam.get(key);
+          acc.miles += t.travel_miles || 0;
+          acc.trips += t.travel_trips || 0;
+          acc.seasons++;
+          if ((t.travel_miles || 0) > acc.bestMiles) { acc.bestMiles = t.travel_miles; acc.bestSeason = s; }
+          if (t.longest_trip && t.longest_trip.miles) {
+            allLongest.push({ season: s, team: t.team, team_id: t.team_id, ...t.longest_trip });
+          }
+        }
+      }
+
+      seasonLeaders.sort((a, b) => b.season - a.season);
+      allSeasonsRows.sort((a, b) => (b.team.travel_miles || 0) - (a.team.travel_miles || 0));
+      const cumRanked = [...cumByTeam.values()].sort((a, b) => b.miles - a.miles);
+      allLongest.sort((a, b) => b.miles - a.miles);
+
+      host.innerHTML = `
+        <h4 style="margin:0 0 8px">Season-by-Season #1 Travel Champions (${getSeasonSpan()})</h4>
+        <div class="table-wrap" style="margin-bottom:20px">
+          <table class="data-table">
+            <thead><tr><th>Season</th><th>#1 Most Traveled Team</th><th>Conf</th><th class="num">Total Miles</th><th class="num">Trips</th><th>Longest Trip</th><th>Full Season</th></tr></thead>
+            <tbody>
+              ${seasonLeaders.map(({ season: s, team: t }) => `<tr>
+                <td><strong>${s - 1}-${String(s).slice(-2)}</strong></td>
+                <td>${teamLink(t.team, t.team_id, s, t.logo)}</td>
+                <td>${esc(t.conf)}</td>
+                <td class="num"><strong>${Math.round(t.travel_miles).toLocaleString()} mi</strong></td>
+                <td class="num">${t.travel_trips || 0}</td>
+                <td>${t.longest_trip ? `${Math.round(t.longest_trip.miles).toLocaleString()} mi vs. ${esc(t.longest_trip.opp)}` : "—"}</td>
+                <td><a href="#travel/${s}">View ${s - 1}-${String(s).slice(-2)} →</a></td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px">
+          <div>
+            <h4 style="margin:0 0 8px">Top 30 Single-Season Travel Totals (${getSeasonSpan()})</h4>
+            <div class="table-wrap" style="max-height:420px;overflow:auto">
+              <table class="data-table">
+                <thead><tr><th>#</th><th>Season</th><th>Team</th><th class="num">Miles</th><th class="num">Trips</th></tr></thead>
+                <tbody>
+                  ${allSeasonsRows.slice(0, 30).map(({ season: s, team: t }, i) => `<tr>
+                    <td class="rank-num">${i + 1}</td>
+                    <td>${s - 1}-${String(s).slice(-2)}</td>
+                    <td>${teamLink(t.team, t.team_id, s, t.logo)}</td>
+                    <td class="num"><strong>${Math.round(t.travel_miles).toLocaleString()}</strong></td>
+                    <td class="num">${t.travel_trips || 0}</td>
+                  </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h4 style="margin:0 0 8px">All-Time Cumulative Program Miles (${getSeasonSpan()})</h4>
+            <div class="table-wrap" style="max-height:420px;overflow:auto">
+              <table class="data-table">
+                <thead><tr><th>#</th><th>Team</th><th class="num">Total Miles</th><th class="num">Avg/Yr</th><th class="num">Yrs</th></tr></thead>
+                <tbody>
+                  ${cumRanked.slice(0, 40).map((r, i) => `<tr>
+                    <td class="rank-num">${i + 1}</td>
+                    <td>${teamLink(r.team, r.tid, state.currentSeason)}</td>
+                    <td class="num"><strong>${Math.round(r.miles).toLocaleString()}</strong></td>
+                    <td class="num">${Math.round(r.miles / Math.max(1, r.seasons)).toLocaleString()}</td>
+                    <td class="num">${r.seasons}</td>
+                  </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    container.querySelectorAll("[data-tmode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        mode = btn.dataset.tmode;
+        container.querySelectorAll("[data-tmode]").forEach((b) => b.classList.toggle("active", b.dataset.tmode === mode));
+        if (mode === "season") renderSeasonView();
+        else if (mode === "conf") renderConfView();
+        else renderAllTimeView();
+      });
+    });
+
+    renderSeasonView();
   }
 
   // ==================== MASCOT RANKINGS & MATCHUP HISTORY ====================
@@ -3415,6 +4151,8 @@
       else if (page === "apparel") await renderApparelPage(parts.slice(1).join("/"));
       else if (page === "venue") await renderVenueDetail(parts.slice(1).join("/"));
       else if (page === "mascot") await renderMascotDetail(parts.slice(1).join("/"));
+      else if (page === "travel") await renderTravelPage(parts[1], parts[2]);
+      else if (page === "locks") await renderLocksPage(parts[1], parts[2]);
       else if (page === "game") await renderGameChart(parts[1]);
       else if (page === "conferences") await renderConferences();
       else if (page === "conference") await renderConferenceDetail(parts[1], parts[2]);
@@ -3425,7 +4163,7 @@
       else if (page === "tools") await renderTools();
       else if (page === "data") await renderDataPage();
       else if (page === "blog") renderBlog();
-      else if (page === "about") renderAbout();
+      else if (page === "about") renderAbout(parts[1]);
       else await renderRankings();
     } catch (err) {
       console.error(err);
@@ -3440,6 +4178,11 @@
   };
   window._openTool = (tab) => {
     state.toolTab = tab;
+  };
+  window._filterPlayersForTeam = (teamName) => {
+    state.playerFilter.search = teamName || "";
+    state.playerFilter.conf = "";
+    state.playerFilter.yr = "";
   };
 
   async function init() {
@@ -3459,7 +4202,7 @@
         const page = raw.split("/")[0] || "rankings";
         const sharedPages = new Set([
           "rankings", "today", "yesterday", "conferences", "players",
-          "stats", "tourney", "bracketology", "tools", "data", "blog", "about",
+          "stats", "tourney", "bracketology", "tools", "data", "blog", "about", "travel", "locks",
         ]);
         const nextHash = page === "mascot" ? `#${raw}` : (sharedPages.has(page) ? `#${page}` : "#rankings");
         const baseHref = (el.getAttribute("href") || "./").split("#")[0];

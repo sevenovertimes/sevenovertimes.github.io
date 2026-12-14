@@ -89,6 +89,7 @@ jobs:
           fi
           if ! git diff --staged --quiet; then
             git commit -m "Daily full rebuild ($(date -u +'%Y-%m-%d'))"
+            git pull --rebase origin main
             git push
           fi
 

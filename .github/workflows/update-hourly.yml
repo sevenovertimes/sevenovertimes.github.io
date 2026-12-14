@@ -61,6 +61,7 @@ jobs:
           fi
           if ! git diff --staged --quiet; then
             git commit -m "Hourly data refresh ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+            git pull --rebase origin main
             git push
           fi
 
