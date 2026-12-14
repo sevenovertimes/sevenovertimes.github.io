@@ -40,19 +40,25 @@ jobs:
       - name: Restore ESPN SQLite cache
         uses: actions/cache@v4
         with:
-          path: data/raw_cache
-          key: espn-cache-${{ github.run_id }}
+          path: |
+            data/raw_cache
+            data/women/raw_cache
+          key: espn-cache-v2-${{ github.run_id }}
           restore-keys: |
+            espn-cache-v2-
             espn-cache-
 
       - name: Run hourly update pipeline
-        run: python -m pipeline.update --mode hourly --season auto --workers 12
+        run: python -m pipeline.update --mode hourly --season auto --league both --workers 12
 
       - name: Commit updated current-season data
         run: |
           git config user.name "sevenovertimes-bot"
           git config user.email "bot@sevenovertimes.com"
           git add data/seasons/
+          if [ -d data/women/seasons ]; then
+            git add data/women/seasons/
+          fi
           if ! git diff --staged --quiet; then
             git commit -m "Hourly data refresh ($(date -u +'%Y-%m-%d %H:%M UTC'))"
             git push

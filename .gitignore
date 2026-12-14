@@ -6,11 +6,15 @@ venv/
 
 # Large local SQLite caches (cached in GitHub Actions via actions/cache instead of Git)
 data/raw_cache/
+data/women/raw_cache/
 
 # Generated static site data & CSVs (rebuilt automatically on every deploy)
 site/data/
 site/data.csv
 site/todays_games.csv
+site/women/data/
+site/women/data.csv
+site/women/todays_games.csv
 
 # OS / Editor
 .DS_Store

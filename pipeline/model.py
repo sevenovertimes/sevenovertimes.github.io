@@ -34,9 +34,8 @@ from pipeline.config import (
     MIN_MARGIN,
     MIN_MINUTES,
     MODEL_DIR,
-    SEASONS_DIR,
-    SITE_GAMES_DIR,
     WP_TIME_BUCKETS,
+    get_league_config,
 )
 from pipeline.espn_client import SeasonCache
 
@@ -59,9 +58,9 @@ _MTE_NOTE_KEYWORDS = (
 )
 
 
-def load_conf_overrides() -> tuple[set[str], set[str]]:
-    """Load manual non_conf_ids and conf_ids from data/conf_game_overrides.json."""
-    p = DATA_DIR / "conf_game_overrides.json"
+def load_conf_overrides(league: str = "men") -> tuple[set[str], set[str]]:
+    """Load manual non_conf_ids and conf_ids from league conf_game_overrides.json."""
+    p = get_league_config(league).conf_overrides_path
     if not p.exists():
         return set(), set()
     try:
@@ -541,12 +540,14 @@ def compute_season(
     models: WinProbModels,
     export_game_charts: bool = True,
     as_of_date: datetime.date | None = None,
+    league: str = "men",
 ) -> dict:
     """
-    Compute full SevenOvertimes v3 analytics for `season` from its SeasonCache SQLite DB.
-    Writes `data/seasons/{season}.json` and (optionally) `site/data/games/{gid}.json`.
+    Compute full SevenOvertimes v3 analytics for `season` & `league` from its SeasonCache SQLite DB.
+    Writes league season JSON and (optionally) per-game chart JSONs.
     """
-    cache = SeasonCache(season)
+    cfg = get_league_config(league)
+    cache = SeasonCache(season, league=cfg.league)
     d1_teams = cache.load_teams()
     all_games = cache.load_all_games()
     coaches_by_tid, roster_players = cache.load_rosters()
@@ -558,7 +559,7 @@ def compute_season(
     cache.close()
 
     school_meta, city_coords = load_geo_lookups()
-    non_conf_ids, conf_ids = load_conf_overrides()
+    non_conf_ids, conf_ids = load_conf_overrides(league=cfg.league)
     flagged_conf_games: list[dict] = []
 
     completed_games = [g for g in all_games if g["status"] == "post"]
@@ -825,6 +826,7 @@ def compute_season(
                     })
                 chart_obj = {
                     "id": gid,
+                    "league": cfg.league,
                     "season": season,
                     "date": g["date"],
                     "home": h_name,
@@ -847,7 +849,7 @@ def compute_season(
                     },
                     "wpa_leaders": wpa_list,
                 }
-                (SITE_GAMES_DIR / f"{gid}.json").write_text(
+                (cfg.site_games_dir / f"{gid}.json").write_text(
                     json.dumps(chart_obj, separators=(",", ":")), encoding="utf-8"
                 )
 
@@ -912,7 +914,7 @@ def compute_season(
             "abbr": tinfo.get("abbr", ""),
             "logo": tinfo.get("logo", ""),
             "conf": tinfo["conf"],
-            "coach": coaches_by_tid.get(tid) or (school_meta.get(str(tid)) or {}).get("coach", ""),
+            "coach": coaches_by_tid.get(tid) or ((school_meta.get(str(tid)) or {}).get("coach", "") if cfg.use_men_archives else ""),
             "group": groups.get(tid, "C"),
             "rating": round(rating.get(tid, 0.5), 4),
             "theta": round(theta.get(tid, 0.0), 4),
@@ -1098,7 +1100,7 @@ def compute_season(
         t["proj_cl"] = round(t["cl"] + exp_rem_cl[tid], 1)
 
     # --- Daily Rank History (regenerate milestone trend on clean v3 engine) ---
-    season_path = SEASONS_DIR / f"{season}.json"
+    season_path = cfg.seasons_dir / f"{season}.json"
     rank_history = {}
     if season_path.exists():
         try:
@@ -1163,6 +1165,7 @@ def compute_season(
     td_list = sorted(triple_doubles.values(), key=lambda x: (-x["td"], -x["dd"], x["name"]))[:50]
 
     season_obj = {
+        "league": cfg.league,
         "season": season,
         "algo_version": "v3_logit_ridge_cume_wp",
         "source": "espn_json_api",
@@ -1187,13 +1190,13 @@ def compute_season(
     }
 
     if flagged_conf_games:
-        print(f"  [Season {season}] FLAGGED {len(flagged_conf_games)} ambiguous conference game(s):")
+        print(f"  [{cfg.league.upper()} Season {season}] FLAGGED {len(flagged_conf_games)} ambiguous conference game(s):")
         for fg in flagged_conf_games:
             print(f"    - {fg['date']} {fg['matchup']} ({fg['conf']}) [{fg['id']}]: {fg['reason']} -> conf={fg['counted_as_conf']}")
 
     season_path.write_text(json.dumps(season_obj, separators=(",", ":")), encoding="utf-8")
     print(
-        f"  [Season {season}] v3 Computed {len(team_list)} teams, {len(game_out_list)} final games, "
+        f"  [{cfg.league.upper()} Season {season}] v3 Computed {len(team_list)} teams, {len(game_out_list)} final games, "
         f"{len(predictions_out)} upcoming/live, {len(players_out)} WPA players "
         f"(HCA={hca_logit:.3f}, Top 3: {', '.join(t['team'] for t in team_list[:3])})"
     )

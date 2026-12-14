@@ -1,6 +1,6 @@
 """
 Clean, resilient ESPN JSON API client with local SQLite caching.
-Eliminates brittle HTML scraping completely.
+Supports both Men's (2 x 20-min halves) and Women's (4 x 10-min quarters) NCAA Basketball.
 """
 from __future__ import annotations
 
@@ -9,14 +9,13 @@ import json
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
 from typing import Any
 
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from pipeline.config import DATA_DIR, RAW_CACHE_DIR
+from pipeline.config import DATA_DIR, get_league_config
 
 ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball"
 ESPN_V2_BASE = "https://site.api.espn.com/apis/v2/sports/basketball/mens-college-basketball"
@@ -61,8 +60,12 @@ def make_session() -> requests.Session:
     return session
 
 
-def _parse_clock_to_minutes_left(period_num: int, clock_str: str) -> float:
-    """Convert ESPN (period_number, 'MM:SS') into MinutesLeftInGame (40.0 -> 0.0)."""
+def _parse_clock_to_minutes_left(period_num: int, clock_str: str, league: str = "men") -> float:
+    """
+    Convert ESPN (period_number, 'MM:SS') into MinutesLeftInGame (40.0 -> 0.0).
+      - Men's:   2 regulation halves of 20.0 min (periods 1-2, OT >= 3)
+      - Women's: 4 regulation quarters of 10.0 min (periods 1-4, OT >= 5)
+    """
     try:
         parts = str(clock_str or "0:00").split(":")
         if len(parts) == 2:
@@ -72,13 +75,13 @@ def _parse_clock_to_minutes_left(period_num: int, clock_str: str) -> float:
     except Exception:
         mins = 0.0
 
-    if period_num == 1:
-        return round(min(40.0, 20.0 + mins), 3)
-    elif period_num == 2:
-        return round(max(0.0, min(20.0, mins)), 3)
-    else:
-        # Overtime plays sit in the < 5 minute high-leverage bucket (0.0 .. min(5, clock))
-        return round(max(0.0, min(5.0, mins)), 3)
+    cfg = get_league_config(league)
+    if 1 <= period_num <= cfg.reg_periods:
+        rem_full_periods = cfg.reg_periods - period_num
+        clamped = max(0.0, min(cfg.period_minutes, mins))
+        return round(min(40.0, rem_full_periods * cfg.period_minutes + clamped), 3)
+    # Overtime plays sit in the < 5 minute high-leverage bucket (0.0 .. min(5, clock))
+    return round(max(0.0, min(5.0, mins)), 3)
 
 
 def _parse_made_att(val: str) -> tuple[int, int]:
@@ -118,10 +121,11 @@ def load_legacy_team_names() -> dict[int, str]:
     return out
 
 
-def fetch_season_d1_teams(session: requests.Session, season: int) -> dict[int, dict]:
+def fetch_season_d1_teams(session: requests.Session, season: int, league: str = "men") -> dict[int, dict]:
     """Fetch all D1 teams & current conference alignments for a given season from ESPN standings."""
+    cfg = get_league_config(league)
     legacy_names = load_legacy_team_names()
-    url = f"{ESPN_V2_BASE}/standings?season={season}"
+    url = f"{cfg.espn_v2_base}/standings?season={season}"
     resp = session.get(url, timeout=20)
     resp.raise_for_status()
     data = resp.json()
@@ -155,10 +159,11 @@ def fetch_season_d1_teams(session: requests.Session, season: int) -> dict[int, d
     return teams
 
 
-def fetch_scoreboard_date(session: requests.Session, date_obj: datetime.date) -> list[dict]:
+def fetch_scoreboard_date(session: requests.Session, date_obj: datetime.date, league: str = "men") -> list[dict]:
     """Fetch all D1 games on a single date from ESPN's JSON scoreboard."""
+    cfg = get_league_config(league)
     d_str = date_obj.strftime("%Y%m%d")
-    url = f"{ESPN_BASE}/scoreboard?dates={d_str}&groups=50&limit=400"
+    url = f"{cfg.espn_base}/scoreboard?dates={d_str}&groups=50&limit=400"
     resp = session.get(url, timeout=20)
     resp.raise_for_status()
     data = resp.json()
@@ -202,9 +207,9 @@ def fetch_scoreboard_date(session: requests.Session, date_obj: datetime.date) ->
         if bcasts and bcasts[0].get("names"):
             tv = ", ".join(bcasts[0]["names"][:2])
 
-        # Period / OT count
+        # Period / OT count (Men: > 2 halves, Women: > 4 quarters)
         period = _safe_int(status_obj.get("period"), 0)
-        ots = max(0, period - 2) if completed else 0
+        ots = max(0, period - cfg.reg_periods) if completed else 0
 
         # Odds if available
         odds_list = comp.get("odds") or []
@@ -237,9 +242,10 @@ def fetch_scoreboard_date(session: requests.Session, date_obj: datetime.date) ->
     return games
 
 
-def fetch_game_summary(session: requests.Session, game_id: str) -> dict | None:
+def fetch_game_summary(session: requests.Session, game_id: str, league: str = "men") -> dict | None:
     """Fetch full game summary (PBP, boxscore team stats, player stats, ESPN WP) for a game."""
-    url = f"{ESPN_BASE}/summary?event={game_id}"
+    cfg = get_league_config(league)
+    url = f"{cfg.espn_base}/summary?event={game_id}"
     resp = session.get(url, timeout=20)
     if resp.status_code == 404:
         return None
@@ -262,12 +268,12 @@ def fetch_game_summary(session: requests.Session, game_id: str) -> dict | None:
                 away_id = _safe_int(c.get("id"))
 
     # 1. Play-by-play
-    # Compact tuple per play: [half, mins_left, margin, home_score, away_score, team_id, player_id, text]
+    # Compact tuple per play: [period, mins_left, margin, home_score, away_score, team_id, player_id, text]
     plays_out = []
     for p in data.get("plays") or []:
         per = _safe_int((p.get("period") or {}).get("number"), 1)
         clk = (p.get("clock") or {}).get("displayValue", "0:00")
-        mins_left = _parse_clock_to_minutes_left(per, clk)
+        mins_left = _parse_clock_to_minutes_left(per, clk, league=league)
         hs = _safe_int(p.get("homeScore"), 0)
         as_ = _safe_int(p.get("awayScore"), 0)
         margin = hs - as_
@@ -356,11 +362,13 @@ def fetch_game_summary(session: requests.Session, game_id: str) -> dict | None:
 
 
 class SeasonCache:
-    """Compact SQLite cache per season so incremental hourly updates only fetch new/live games."""
+    """Compact SQLite cache per season & league so incremental hourly updates only fetch new/live games."""
 
-    def __init__(self, season: int):
+    def __init__(self, season: int, league: str = "men"):
         self.season = season
-        self.db_path = RAW_CACHE_DIR / f"season_{season}.sqlite"
+        self.league = get_league_config(league).league
+        cfg = get_league_config(self.league)
+        self.db_path = cfg.raw_cache_dir / f"season_{season}.sqlite"
         self.conn = sqlite3.connect(str(self.db_path))
         self.conn.execute("PRAGMA journal_mode=WAL")
         self._init_schema()
@@ -522,9 +530,10 @@ class SeasonCache:
         return coaches, players
 
 
-def fetch_team_roster(session: requests.Session, team_id: int) -> tuple[int, str, dict]:
+def fetch_team_roster(session: requests.Session, team_id: int, league: str = "men") -> tuple[int, str, dict]:
     """Fetch current team roster (player class years FR/SO/JR/SR, position, and head coach)."""
-    url = f"{ESPN_BASE}/teams/{team_id}/roster"
+    cfg = get_league_config(league)
+    url = f"{cfg.espn_base}/teams/{team_id}/roster"
     resp = session.get(url, timeout=15)
     if resp.status_code == 404:
         return team_id, "", {}
@@ -568,23 +577,26 @@ def sync_dates(
     fetch_summaries: bool = True,
     max_workers: int = 12,
     refresh_teams: bool = True,
+    league: str = "men",
 ) -> dict:
     """
     Sync scoreboard + game summaries for the specified dates into SeasonCache.
     Only fetches summaries for games that are finished (and not yet cached) or currently live.
     """
     t0 = time.time()
+    cfg = get_league_config(league)
+    tag = f"{cfg.league.upper()} Season {season}"
     session = make_session()
-    cache = SeasonCache(season)
+    cache = SeasonCache(season, league=cfg.league)
 
     d1_teams = cache.load_teams()
     if refresh_teams or not d1_teams:
         try:
-            d1_teams = fetch_season_d1_teams(session, season)
+            d1_teams = fetch_season_d1_teams(session, season, league=cfg.league)
             cache.save_teams(d1_teams)
-            print(f"  [Season {season}] Synced {len(d1_teams)} D1 teams from ESPN standings")
+            print(f"  [{tag}] Synced {len(d1_teams)} D1 teams from ESPN standings")
         except Exception as e:
-            print(f"  [Season {season}] Warning: could not refresh standings teams ({e}); using {len(d1_teams)} cached")
+            print(f"  [{tag}] Warning: could not refresh standings teams ({e}); using {len(d1_teams)} cached")
 
     d1_ids = set(d1_teams.keys())
 
@@ -594,7 +606,7 @@ def sync_dates(
         t_r = time.time()
         roster_rows = []
         with ThreadPoolExecutor(max_workers=max(12, max_workers)) as ex:
-            futs = {ex.submit(fetch_team_roster, session, tid): tid for tid in d1_ids}
+            futs = {ex.submit(fetch_team_roster, session, tid, cfg.league): tid for tid in d1_ids}
             for fut in as_completed(futs):
                 try:
                     tid, coach, rmap = fut.result()
@@ -604,25 +616,25 @@ def sync_dates(
                     pass
         if roster_rows:
             cache.save_rosters(roster_rows)
-            print(f"  [Season {season}] Synced {len(roster_rows)} team rosters/coaches ({time.time() - t_r:.1f}s)")
+            print(f"  [{tag}] Synced {len(roster_rows)} team rosters/coaches ({time.time() - t_r:.1f}s)")
 
     # 1. Fetch scoreboards concurrently
     all_games = []
     if dates:
         with ThreadPoolExecutor(max_workers=min(max_workers, len(dates))) as ex:
-            futs = {ex.submit(fetch_scoreboard_date, session, d): d for d in dates}
+            futs = {ex.submit(fetch_scoreboard_date, session, d, cfg.league): d for d in dates}
             for fut in as_completed(futs):
                 d = futs[fut]
                 try:
                     day_games = fut.result()
                     all_games.extend(day_games)
                 except Exception as e:
-                    print(f"  Warning: scoreboard failed for {d}: {e}")
+                    print(f"  Warning: scoreboard failed for {d} ({cfg.league}): {e}")
         if all_games:
             cache.upsert_games(all_games)
 
     print(
-        f"  [Season {season}] Fetched {len(dates)} scoreboard day(s): "
+        f"  [{tag}] Fetched {len(dates)} scoreboard day(s): "
         f"{len(all_games)} games ({time.time() - t0:.1f}s)"
     )
 
@@ -641,12 +653,12 @@ def sync_dates(
                 to_fetch.append((g["id"], False))
 
         if to_fetch:
-            print(f"  [Season {season}] Fetching {len(to_fetch)} game summaries (workers={max_workers})...")
+            print(f"  [{tag}] Fetching {len(to_fetch)} game summaries (workers={max_workers})...")
             batch = []
             t1 = time.time()
             with ThreadPoolExecutor(max_workers=max_workers) as ex:
                 futs = {
-                    ex.submit(fetch_game_summary, session, gid): (gid, is_final)
+                    ex.submit(fetch_game_summary, session, gid, cfg.league): (gid, is_final)
                     for gid, is_final in to_fetch
                 }
                 done = 0
@@ -659,7 +671,7 @@ def sync_dates(
                             batch.append((gid, is_final, summary))
                             fetched_count += 1
                     except Exception as e:
-                        print(f"    Warning: summary failed for {gid}: {e}")
+                        print(f"    Warning: summary failed for {gid} ({cfg.league}): {e}")
                     if len(batch) >= 100:
                         cache.save_summaries(batch)
                         batch.clear()
@@ -670,6 +682,7 @@ def sync_dates(
 
     cache.close()
     return {
+        "league": cfg.league,
         "season": season,
         "dates_checked": len(dates),
         "games_seen": len(all_games),

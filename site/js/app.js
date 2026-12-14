@@ -2,6 +2,12 @@
 (function () {
   "use strict";
 
+  const LEAGUE = (document.documentElement.dataset.league === "women" || /\/women(\/|$)/.test(window.location.pathname)) ? "women" : "men";
+  const IS_WOMEN = LEAGUE === "women";
+  const REG_PERIODS = IS_WOMEN ? 4 : 2;
+  const ESPN_SPORT_SLUG = IS_WOMEN ? "womens-college-basketball" : "mens-college-basketball";
+  const ASSET_PREFIX = IS_WOMEN ? "../" : "";
+
   const POWER_CONFS = new Set(["ACC", "Big XII", "Big East", "Big Ten", "SEC", "Pac-12"]);
 
   // Feature flags: flip to `true` in February/March to show these pages in top navigation.
@@ -59,6 +65,16 @@
       return "Updated " + iso.slice(0, 10);
     }
   };
+  function getSeasonSpan() {
+    const seasons = (state.manifest && state.manifest.seasons) || [state.currentSeason];
+    const minS = Math.min(...seasons);
+    const maxS = Math.max(...seasons);
+    return minS === maxS ? `${maxS - 1}–${String(maxS).slice(-2)}` : `${minS}–${maxS}`;
+  }
+  function getSeasonCountText() {
+    const n = ((state.manifest && state.manifest.seasons) || []).length || 1;
+    return n === 1 ? "Current Season" : `All ${n} Seasons`;
+  }
 
   function destroyCharts() {
     while (state.charts.length) {
@@ -962,6 +978,7 @@
           </div>
         </div>
 
+        ${(!IS_WOMEN || Object.keys(allTourney || {}).length > 0) ? `
         <div class="card">
           <h3 class="section-title">NCAA Tournament History</h3>
           ${(tourney.appearances.length || tourney.games.length)
@@ -997,7 +1014,7 @@
                    </table>
                  </div>` : ""}`
             : `<div class="empty-state">No NCAA Tournament appearances recorded in archive for ${esc(team.team)}.</div>`}
-        </div>
+        </div>` : ""}
       </div>
     `;
 
@@ -1038,7 +1055,7 @@
   }
 
   async function fetchLiveEspnGameSummary(gameId) {
-    const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/summary?event=${encodeURIComponent(gameId)}`;
+    const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/${ESPN_SPORT_SLUG}/summary?event=${encodeURIComponent(gameId)}`;
     const data = await fetchJson(url);
     const hc = ((data.header && data.header.competitions) || [])[0];
     if (!hc) throw new Error("No competition header in ESPN summary");
@@ -1061,9 +1078,14 @@
     const parseMinsLeft = (per, clk) => {
       const parts = String(clk || "0:00").split(":");
       const sec = parts.length === 2 ? Number(parts[0]) * 60 + Number(parts[1]) : Number(parts[0]) || 0;
-      if (per === 1) return 20 + sec / 60;
-      if (per === 2) return sec / 60;
-      return Math.max(0, sec / 60);
+      const mins = sec / 60;
+      if (IS_WOMEN) {
+        if (per >= 1 && per <= 4) return (4 - per) * 10 + Math.max(0, Math.min(10, mins));
+        return Math.max(0, Math.min(5, mins));
+      }
+      if (per === 1) return 20 + mins;
+      if (per === 2) return mins;
+      return Math.max(0, mins);
     };
     const playWp = (minsLeft, margin) => {
       if (minsLeft <= 0) return margin > 0 ? 1 : margin < 0 ? 0 : 0.5;
@@ -1180,7 +1202,7 @@
       away: aName, away_id: aid, away_score: as_, away_wp: Number((1 - homeWp).toFixed(4)),
       neutral: hc.neutralSite ? 1 : 0,
       conf_game: hc.conferenceCompetition ? 1 : 0,
-      ot: Math.max(0, Number(((hc.status && hc.status.period) || 2) - 2)),
+      ot: Math.max(0, Number(((hc.status && hc.status.period) || REG_PERIODS) - REG_PERIODS)),
       location: loc,
       curve,
       box: boxOut,
@@ -1303,7 +1325,7 @@
       const labels = curve.map((c) => {
         const per = c[0];
         const m = c[1];
-        if (per > 2) return `OT${per - 2} ${m.toFixed(1)}m`;
+        if (per > REG_PERIODS) return `OT${per - REG_PERIODS} ${m.toFixed(1)}m`;
         const elapsed = Math.max(0, 40 - m);
         return `${elapsed.toFixed(1)}m`;
       });
@@ -1725,7 +1747,7 @@
     const tabs = [
       ["simulator", "Matchup Simulator"],
       ["wpcalc", "Win Prob Calculator"],
-      ["h2h", "Head-to-Head History (2008–" + state.manifest.current_season + ")"],
+      ["h2h", "Head-to-Head History (" + getSeasonSpan() + ")"],
       ["confmatrix", "Conf vs. Conf Matrix"],
       ["apparel", "Apparel Wars"],
       ["venues", "Venues & NBA Arenas"],
@@ -1882,24 +1904,26 @@
       ["#wp-min", "#wp-mar", "#wp-grp"].forEach((s) => $(s).addEventListener("input", updateWpCalc));
       updateWpCalc();
     } else if (state.toolTab === "h2h") {
+      const defTeamA = IS_WOMEN ? "UConn" : "Duke";
+      const defTeamB = IS_WOMEN ? "South Carolina" : "North Carolina";
       panel.innerHTML = `
         <div class="card">
-          <h3 class="section-title">All-Time Matchup History (2008–${state.manifest.current_season})</h3>
+          <h3 class="section-title">All-Time Matchup History (${getSeasonSpan()})</h3>
           <div class="sim-grid">
             <div>
               <label class="kpi-label">Team 1</label>
               <select id="h2h-a" class="select" style="width:100%;margin-top:4px">
-                ${teamsSorted.map((t) => `<option value="${esc(t.team)}" ${t.team === "Duke" ? "selected" : ""}>${esc(t.team)}</option>`).join("")}
+                ${teamsSorted.map((t) => `<option value="${esc(t.team)}" ${t.team === defTeamA ? "selected" : ""}>${esc(t.team)}</option>`).join("")}
               </select>
             </div>
             <div>
               <label class="kpi-label">Team 2</label>
               <select id="h2h-b" class="select" style="width:100%;margin-top:4px">
-                ${teamsSorted.map((t) => `<option value="${esc(t.team)}" ${t.team === "North Carolina" ? "selected" : ""}>${esc(t.team)}</option>`).join("")}
+                ${teamsSorted.map((t) => `<option value="${esc(t.team)}" ${t.team === defTeamB ? "selected" : ""}>${esc(t.team)}</option>`).join("")}
               </select>
             </div>
             <div>
-              <button id="h2h-go" class="btn" style="width:100%;justify-content:center">Search All 20 Seasons</button>
+              <button id="h2h-go" class="btn" style="width:100%;justify-content:center">Search ${getSeasonCountText()}</button>
             </div>
           </div>
           <div id="h2h-out" style="margin-top:16px"></div>
@@ -1950,7 +1974,7 @@
                  </tr>`;
                }).join("")}</tbody>
              </table></div>`
-          : `<div class="empty-state">No games found between ${esc(a)} and ${esc(b)} since 2008.</div>`;
+          : `<div class="empty-state">No games found between ${esc(a)} and ${esc(b)} in tracked seasons (${getSeasonSpan()}).</div>`;
       }
       $("#h2h-go").addEventListener("click", runH2H);
       runH2H();
@@ -2061,7 +2085,7 @@
         </div>
       </div>
 
-      <h3 class="section-title">Complete Historical Archive (${m.seasons.length} Seasons: ${Math.min(...m.seasons)}–${Math.max(...m.seasons)})</h3>
+      <h3 class="section-title">Complete Historical Archive (${m.seasons.length} ${m.seasons.length === 1 ? "Season" : "Seasons"}: ${getSeasonSpan()})</h3>
       <div class="table-wrap">
         <table class="data-table">
           <thead><tr><th>Season</th><th class="num">D1 Teams</th><th class="num">Games</th><th>Top 3 Teams</th><th>Source</th><th>JSON</th></tr></thead>
@@ -2092,28 +2116,28 @@
 
         <h3>Updating Game Predictions for the 2017 Season — 11/6/2016</h3>
         <p>As long as I've been doing this site (since 2011), the rankings and game prediction methodology has followed six core steps: (1) creating win probabilities for any margin / time / team strength combination using historical play-by-play data; (2) computing a weighted average cumulative win probability for each game; (3) creating team rankings from average cumulative win probabilities; (4) computing Strength of Schedule (SOS) from opponents' ratings; (5) iterating rankings with SOS; and (6) predicting upcoming games from team ratings, site, and conference context.</p>
-        <img src="img/summary-margin-model-2.jpg" alt="Margin model summary" loading="lazy" />
-        <img src="img/winprob-vs-margin.jpg" alt="Win probability vs margin logistic curve" loading="lazy" />
-        <img src="img/ranking-methodology.jpg" alt="Ranking methodology accuracy comparison" loading="lazy" />
-        <img src="img/sample-winprob.JPG" alt="Sample win probability surface" loading="lazy" />
+        <img src="${ASSET_PREFIX}img/summary-margin-model-2.jpg" alt="Margin model summary" loading="lazy" />
+        <img src="${ASSET_PREFIX}img/winprob-vs-margin.jpg" alt="Win probability vs margin logistic curve" loading="lazy" />
+        <img src="${ASSET_PREFIX}img/ranking-methodology.jpg" alt="Ranking methodology accuracy comparison" loading="lazy" />
+        <img src="${ASSET_PREFIX}img/sample-winprob.JPG" alt="Sample win probability surface" loading="lazy" />
 
         <hr style="border:none;border-top:1px solid var(--border);margin:28px 0" />
 
         <h3>Which Players Have Had the Biggest Regression Offensively? — 2/10/2016</h3>
         <p>A look at players averaging over 20 minutes per game across consecutive seasons whose scoring dropped by more than 3.0 PPG and FG% fell by at least 5%, sparked by tracking Vanderbilt's Riley LaChance.</p>
-        <img src="img/regression-20160210.JPG" alt="Offensive regression table" loading="lazy" />
+        <img src="${ASSET_PREFIX}img/regression-20160210.JPG" alt="Offensive regression table" loading="lazy" />
 
         <hr style="border:none;border-top:1px solid var(--border);margin:28px 0" />
 
         <h3>Projecting the SEC – Big XII Challenge — 1/2016</h3>
         <p>Mid-season non-conference showcase projections across all 10 SEC vs. Big XII matchups using Seven Overtimes cumulative win probability ratings.</p>
-        <img src="img/sec-bigxii.JPG" alt="SEC Big XII challenge projections" loading="lazy" />
+        <img src="${ASSET_PREFIX}img/sec-bigxii.JPG" alt="SEC Big XII challenge projections" loading="lazy" />
 
         <hr style="border:none;border-top:1px solid var(--border);margin:28px 0" />
 
         <h3>Comparing Conference Luck vs. Non-Conference Luck — 1/23/2016</h3>
         <p>Luck is defined as actual wins minus expected wins from Cumulative Win Probability. Comparing conference luck to non-conference luck confirms there is virtually zero correlation—meaning "luck" truly regresses to the mean over time, helping identify teams whose win-loss record overstates or understates their underlying play.</p>
-        <img src="img/luck_20160123.jpg" alt="Conference vs Non-Conference Luck scatter plot" loading="lazy" />
+        <img src="${ASSET_PREFIX}img/luck_20160123.jpg" alt="Conference vs Non-Conference Luck scatter plot" loading="lazy" />
 
         <hr style="border:none;border-top:1px solid var(--border);margin:28px 0" />
 
@@ -2239,7 +2263,7 @@
             </div>` : ""}
         </div>` : ""}
 
-      <h3 class="section-title">Season-by-Season Coaching History (2008–${state.manifest.current_season})</h3>
+      <h3 class="section-title">Season-by-Season Coaching History (${getSeasonSpan()})</h3>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
@@ -2261,7 +2285,7 @@
               <td class="num">${r.rating != null ? fmtDec(r.rating, 4) : "—"}</td>
               <td class="num">${r.sos_rank != null ? "#" + r.sos_rank : "—"}</td>
               <td class="num">${r.seed != null ? `<span class="badge badge-pos">#${r.seed} Seed</span>` : "—"}</td>
-            </tr>`).join("") || `<tr><td colspan="9" class="empty-state">No historical head coaching seasons recorded in 2008–${state.manifest.current_season} archive for ${esc(matchedKey)}.</td></tr>`}
+            </tr>`).join("") || `<tr><td colspan="9" class="empty-state">No historical head coaching seasons recorded in ${getSeasonSpan()} archive for ${esc(matchedKey)}.</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -2417,7 +2441,7 @@
     container.innerHTML = `
       <div class="card">
         <div class="toolbar" style="margin-bottom:12px">
-          <h3 class="section-title" style="margin:0">NBA Arenas &amp; Neutral-Site Venue Archive (2008–${state.manifest.current_season})</h3>
+          <h3 class="section-title" style="margin:0">NBA Arenas &amp; Neutral-Site Venue Archive (${getSeasonSpan()})</h3>
           <div class="toolbar-group">
             <button class="pill-btn active" data-vmode="nba" type="button">NBA Arenas</button>
             <button class="pill-btn" data-vmode="neutral" type="button">Top Neutral Sites</button>
@@ -2477,11 +2501,11 @@
           <div style="color:var(--text-muted);margin-top:4px">
             ${vInfo && vInfo.city ? esc(vInfo.city) + " · " : ""}
             ${vInfo && vInfo.nba ? `<span class="badge badge-pos">${esc(vInfo.nba)}</span> · ` : ""}
-            Scanning all ${state.manifest.seasons.length} seasons (2008–${state.manifest.current_season})...
+            Scanning ${state.manifest.seasons.length} ${state.manifest.seasons.length === 1 ? "season" : "seasons"} (${getSeasonSpan()})...
           </div>
         </div>
       </div>
-      <div id="venue-detail-body"><div class="loading">Loading complete 20-season game archive for ${esc(target)}...</div></div>
+      <div id="venue-detail-body"><div class="loading">Loading game archive for ${esc(target)}...</div></div>
     `;
 
     const matches = [];
@@ -2937,6 +2961,24 @@
     document.querySelectorAll("[data-feature]").forEach((el) => {
       const f = el.dataset.feature;
       el.style.display = FEATURES[f] ? "" : "none";
+    });
+    document.querySelectorAll("[data-league-switch]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        const target = el.dataset.leagueSwitch;
+        if (target === LEAGUE) {
+          e.preventDefault();
+          return;
+        }
+        const raw = (location.hash || "#rankings").replace(/^#/, "");
+        const page = raw.split("/")[0] || "rankings";
+        const sharedPages = new Set([
+          "rankings", "today", "yesterday", "conferences", "players",
+          "stats", "tourney", "bracketology", "tools", "data", "blog", "about",
+        ]);
+        const nextHash = sharedPages.has(page) ? `#${page}` : "#rankings";
+        const baseHref = (el.getAttribute("href") || "./").split("#")[0];
+        el.setAttribute("href", baseHref + nextHash);
+      });
     });
     try {
       const [manifest, daily] = await Promise.all([

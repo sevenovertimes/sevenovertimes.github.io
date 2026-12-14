@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-league="men">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -16,6 +16,10 @@
           <span class="brand-title">SevenOvertimes</span>
         </a>
         <div class="header-controls">
+          <div class="league-switch" role="navigation" aria-label="Select league">
+            <a class="league-btn active" href="./" data-league-switch="men">Men</a>
+            <a class="league-btn" href="women/" data-league-switch="women">Women</a>
+          </div>
           <div class="update-pill" id="update-pill">
             <span class="live-dot"></span>
             <span id="updated-text">Loading...</span>

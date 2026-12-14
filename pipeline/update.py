@@ -1,12 +1,11 @@
 """
-SevenOvertimes Automated Pipeline Entrypoint.
+SevenOvertimes Automated Pipeline Entrypoint (Men's & Women's NCAA Basketball).
 
 Usage:
-  python -m pipeline.update --mode hourly              # Sync yesterday/today/tomorrow + live games
-  python -m pipeline.update --mode daily               # Full 7-day lookback + 7-day lookahead + full rebuild
-  python -m pipeline.update --mode backfill --season 2026
-  python -m pipeline.update --mode backfill --season 2027
-  python -m pipeline.update --mode rebuild-site        # Re-export site/data from existing seasons
+  python -m pipeline.update --mode hourly --league both
+  python -m pipeline.update --mode daily --league both
+  python -m pipeline.update --mode backfill --season 2027 --league women
+  python -m pipeline.update --mode rebuild-site --league both
 """
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pipeline.build_site_data import build_all
-from pipeline.config import detect_current_season, season_date_bounds
+from pipeline.config import detect_current_season, get_league_config, season_date_bounds
 from pipeline.espn_client import sync_dates
 from pipeline.model import WinProbModels, compute_season
 
@@ -29,6 +28,80 @@ def _date_range(start: datetime.date, end: datetime.date) -> list[datetime.date]
         return []
     days = (end - start).days + 1
     return [start + datetime.timedelta(days=i) for i in range(days)]
+
+
+def run_league_update(
+    league: str,
+    mode: str,
+    season_arg: str,
+    workers: int,
+    no_charts: bool,
+    today: datetime.date,
+) -> None:
+    t0 = time.time()
+    cfg = get_league_config(league)
+    season = detect_current_season(today) if season_arg == "auto" else int(season_arg)
+    s_start, s_end = season_date_bounds(season)
+
+    print(f"=== SevenOvertimes Pipeline | league={cfg.league} | mode={mode} | season={season} | today={today} ===")
+
+    if mode == "rebuild-site":
+        cur_s = detect_current_season(today)
+        cache_db = cfg.raw_cache_dir / f"season_{cur_s}.sqlite"
+        existing_seasons = list(cfg.seasons_dir.glob("*.json"))
+        # First-time bootstrap if a league has no season snapshot yet
+        if not existing_seasons:
+            print(f"  No season snapshots in {cfg.seasons_dir}; bootstrapping {cfg.league} season {cur_s} via backfill...")
+            run_league_update(cfg.league, "backfill", str(cur_s), workers, no_charts, today)
+            return
+        existing_charts = sum(1 for _ in cfg.site_games_dir.glob("*.json"))
+        if existing_charts < 50 and cache_db.exists() and cache_db.stat().st_size >= 100_000:
+            print(f"  Exporting current-season ({cfg.league} {cur_s}) game charts from {cache_db.name}...")
+            models = WinProbModels()
+            compute_season(
+                cur_s,
+                models,
+                export_game_charts=True,
+                as_of_date=min(today, season_date_bounds(cur_s)[1]),
+                league=cfg.league,
+            )
+        build_all(current_season=cur_s, today=today, league=cfg.league)
+        print(f"Done ({cfg.league}) in {time.time() - t0:.1f}s")
+        return
+
+    models = WinProbModels()
+
+    # Self-healing check: if running hourly/daily on a fresh runner without cached season data,
+    # automatically promote to a fast current-season backfill (~45s) so cloud runs never produce empty rankings.
+    cache_db = cfg.raw_cache_dir / f"season_{season}.sqlite"
+    effective_mode = mode
+    if mode in ("hourly", "daily") and (not cache_db.exists() or cache_db.stat().st_size < 100_000):
+        print(f"  No local cache found at {cache_db}; auto-promoting to full {cfg.league} season {season} backfill...")
+        effective_mode = "backfill"
+
+    if effective_mode == "hourly":
+        # Check yesterday, today, tomorrow, and +2 days
+        dates = [today + datetime.timedelta(days=d) for d in (-1, 0, 1, 2)]
+        dates = [d for d in dates if s_start <= d <= s_end]
+        sync_dates(season, dates, fetch_summaries=True, max_workers=workers, refresh_teams=False, league=cfg.league)
+        compute_season(season, models, export_game_charts=not no_charts, as_of_date=min(today, s_end), league=cfg.league)
+
+    elif effective_mode == "daily":
+        # Check last 7 days + full remaining season schedule (scoreboard-only for future dates, ~5s!)
+        start_d = max(s_start, today - datetime.timedelta(days=7))
+        dates = _date_range(start_d, s_end)
+        sync_dates(season, dates, fetch_summaries=True, max_workers=workers, refresh_teams=True, league=cfg.league)
+        compute_season(season, models, export_game_charts=not no_charts, as_of_date=min(today, s_end), league=cfg.league)
+
+    elif effective_mode == "backfill":
+        # Full season scan from Nov 1 through end of season (includes full upcoming schedule)
+        dates = _date_range(s_start, s_end)
+        sync_dates(season, dates, fetch_summaries=True, max_workers=workers, refresh_teams=True, league=cfg.league)
+        as_of = min(today, s_end)
+        compute_season(season, models, export_game_charts=not no_charts, as_of_date=as_of, league=cfg.league)
+
+    build_all(current_season=detect_current_season(today), today=today, league=cfg.league)
+    print(f"=== Pipeline complete ({cfg.league}) in {time.time() - t0:.1f}s ===")
 
 
 def main():
@@ -44,6 +117,12 @@ def main():
         default="auto",
         help="Season year (e.g. 2026, 2027) or 'auto'",
     )
+    parser.add_argument(
+        "--league",
+        choices=["men", "women", "both"],
+        default="men",
+        help="League to update: men, women, or both",
+    )
     parser.add_argument("--workers", type=int, default=12, help="Concurrent HTTP workers")
     parser.add_argument(
         "--no-charts",
@@ -52,61 +131,17 @@ def main():
     )
     args = parser.parse_args()
 
-    t0 = time.time()
     today = datetime.date.today()
-    season = detect_current_season(today) if args.season == "auto" else int(args.season)
-    s_start, s_end = season_date_bounds(season)
-
-    print(f"=== SevenOvertimes Pipeline | mode={args.mode} | season={season} | today={today} ===")
-
-    if args.mode == "rebuild-site":
-        # Ensure current-season per-game chart JSONs are present before deploying static site!
-        from pipeline.config import RAW_CACHE_DIR, SITE_GAMES_DIR
-        cur_s = detect_current_season(today)
-        cache_db = RAW_CACHE_DIR / f"season_{cur_s}.sqlite"
-        existing_charts = sum(1 for _ in SITE_GAMES_DIR.glob("*.json"))
-        if existing_charts < 50 and cache_db.exists() and cache_db.stat().st_size >= 100_000:
-            print(f"  Exporting current-season ({cur_s}) game charts from {cache_db.name}...")
-            models = WinProbModels()
-            compute_season(cur_s, models, export_game_charts=True, as_of_date=min(today, season_date_bounds(cur_s)[1]))
-        build_all(current_season=cur_s, today=today)
-        print(f"Done in {time.time() - t0:.1f}s")
-        return
-
-    models = WinProbModels()
-
-    # Self-healing check: if running hourly/daily on a fresh runner without cached season data,
-    # automatically promote to a fast current-season backfill (~45s) so cloud runs never produce empty rankings.
-    from pipeline.config import RAW_CACHE_DIR
-    cache_db = RAW_CACHE_DIR / f"season_{season}.sqlite"
-    effective_mode = args.mode
-    if args.mode in ("hourly", "daily") and (not cache_db.exists() or cache_db.stat().st_size < 100_000):
-        print(f"  No local cache found at {cache_db}; auto-promoting to full season {season} backfill...")
-        effective_mode = "backfill"
-
-    if effective_mode == "hourly":
-        # Check yesterday, today, tomorrow, and +2 days
-        dates = [today + datetime.timedelta(days=d) for d in (-1, 0, 1, 2)]
-        dates = [d for d in dates if s_start <= d <= s_end]
-        sync_dates(season, dates, fetch_summaries=True, max_workers=args.workers, refresh_teams=False)
-        compute_season(season, models, export_game_charts=not args.no_charts, as_of_date=min(today, s_end))
-
-    elif effective_mode == "daily":
-        # Check last 7 days + full remaining season schedule (scoreboard-only for future dates, ~5s!)
-        start_d = max(s_start, today - datetime.timedelta(days=7))
-        dates = _date_range(start_d, s_end)
-        sync_dates(season, dates, fetch_summaries=True, max_workers=args.workers, refresh_teams=True)
-        compute_season(season, models, export_game_charts=not args.no_charts, as_of_date=min(today, s_end))
-
-    elif effective_mode == "backfill":
-        # Full season scan from Nov 1 through end of season (includes full upcoming schedule)
-        dates = _date_range(s_start, s_end)
-        sync_dates(season, dates, fetch_summaries=True, max_workers=args.workers, refresh_teams=True)
-        as_of = min(today, s_end)
-        compute_season(season, models, export_game_charts=not args.no_charts, as_of_date=as_of)
-
-    build_all(current_season=detect_current_season(today), today=today)
-    print(f"=== Pipeline complete in {time.time() - t0:.1f}s ===")
+    leagues = ["men", "women"] if args.league == "both" else [args.league]
+    for lg in leagues:
+        run_league_update(
+            league=lg,
+            mode=args.mode,
+            season_arg=args.season,
+            workers=args.workers,
+            no_charts=args.no_charts,
+            today=today,
+        )
 
 
 if __name__ == "__main__":

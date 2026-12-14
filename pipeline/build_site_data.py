@@ -16,10 +16,9 @@ from pathlib import Path
 from pipeline.config import (
     DATA_DIR,
     MODEL_DIR,
-    SEASONS_DIR,
-    SITE_DATA_DIR,
-    SITE_SEASONS_DIR,
+    LeagueConfig,
     detect_current_season,
+    get_league_config,
 )
 from pipeline.model import classify_quadrant, game_travel_miles, load_geo_lookups
 
@@ -105,18 +104,23 @@ def _enrich_season_resume_and_travel(obj: dict, school_meta: dict, city_coords: 
         t["travel_rank"] = idx
 
 
-def build_all(current_season: int | None = None, today: datetime.date | None = None) -> dict:
+def build_all(current_season: int | None = None, today: datetime.date | None = None, league: str = "men") -> dict:
     if today is None:
         today = datetime.date.today()
     if current_season is None:
         current_season = detect_current_season(today)
 
-    SITE_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    SITE_SEASONS_DIR.mkdir(parents=True, exist_ok=True)
+    cfg = get_league_config(league)
+    site_data_dir = cfg.site_data_dir
+    site_seasons_dir = cfg.site_seasons_dir
+    seasons_dir = cfg.seasons_dir
+
+    site_data_dir.mkdir(parents=True, exist_ok=True)
+    site_seasons_dir.mkdir(parents=True, exist_ok=True)
 
     school_meta, city_coords = load_geo_lookups()
 
-    season_files = sorted(SEASONS_DIR.glob("*.json"))
+    season_files = sorted(seasons_dir.glob("*.json"))
     available_seasons = []
     season_summaries = []
     cur_obj = None
@@ -130,8 +134,8 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         _enrich_season_resume_and_travel(obj, school_meta, city_coords)
         available_seasons.append(s_num)
 
-        # Copy full season JSON to site/data/seasons/{season}.json
-        dest = SITE_SEASONS_DIR / f"{s_num}.json"
+        # Copy full season JSON to league site_seasons_dir/{season}.json
+        dest = site_seasons_dir / f"{s_num}.json"
         dest.write_text(json.dumps(obj, separators=(",", ":")), encoding="utf-8")
 
         top3 = [t["team"] for t in (obj.get("teams") or [])[:3]]
@@ -153,19 +157,24 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
 
     if cur_obj is None and available_seasons:
         current_season = available_seasons[0]
-        cur_obj = json.loads((SEASONS_DIR / f"{current_season}.json").read_text(encoding="utf-8"))
+        cur_obj = json.loads((seasons_dir / f"{current_season}.json").read_text(encoding="utf-8"))
 
     # Copy lookup tables needed client-side for Win Probability Calculator & Matchup Simulator
-    client_model_dir = SITE_DATA_DIR / "model"
+    client_model_dir = site_data_dir / "model"
     client_model_dir.mkdir(parents=True, exist_ok=True)
     for fname in ("wp_no_group.json", "wp_matchup_group.json", "prediction_model.json"):
         src = MODEL_DIR / fname
         if src.exists():
             shutil.copy2(src, client_model_dir / fname)
 
-    # Copy school metadata (overlaying live coaches from current season) & tournament history
+    # Copy school metadata (overlaying live coaches from current season; keep women's coaches separate from men's)
     if cur_obj and school_meta:
-        merged_meta = {k: dict(v) for k, v in school_meta.items()}
+        merged_meta = {}
+        for k, v in school_meta.items():
+            entry = dict(v)
+            if not cfg.use_men_archives:
+                entry["coach"] = ""
+            merged_meta[k] = entry
         for t in cur_obj.get("teams") or []:
             k = str(t["team_id"])
             if t.get("coach"):
@@ -173,26 +182,34 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
                     merged_meta[k]["coach"] = t["coach"]
                 else:
                     merged_meta[k] = {"school": t["team"], "coach": t["coach"]}
-        (SITE_DATA_DIR / "school_metadata.json").write_text(
+        (site_data_dir / "school_metadata.json").write_text(
             json.dumps(merged_meta, separators=(",", ":")), encoding="utf-8"
         )
     elif (DATA_DIR / "school_metadata.json").exists():
-        shutil.copy2(DATA_DIR / "school_metadata.json", SITE_DATA_DIR / "school_metadata.json")
+        if cfg.use_men_archives:
+            shutil.copy2(DATA_DIR / "school_metadata.json", site_data_dir / "school_metadata.json")
+        else:
+            cleaned = {k: {**v, "coach": ""} for k, v in school_meta.items()}
+            (site_data_dir / "school_metadata.json").write_text(
+                json.dumps(cleaned, separators=(",", ":")), encoding="utf-8"
+            )
 
     tourney_src = DATA_DIR / "tourney_history.json"
-    if tourney_src.exists():
-        shutil.copy2(tourney_src, SITE_DATA_DIR / "tourney_history.json")
+    if cfg.use_men_archives and tourney_src.exists():
+        shutil.copy2(tourney_src, site_data_dir / "tourney_history.json")
+    else:
+        (site_data_dir / "tourney_history.json").write_text("{}", encoding="utf-8")
 
-    # Build live coach_history.json (2008-2025 SQL archive + dynamically merged 2026+ live seasons!)
-    _build_coach_and_venue_indexes(season_files)
+    # Build live coach_history.json + venues_index.json for this league
+    _build_coach_and_venue_indexes(season_files, cfg)
 
     # Export current season CSVs (preserving legacy /data.csv, /todays_games.csv, /ranking_history.csv URLs!)
     if cur_obj:
-        _write_team_csv(cur_obj, SITE_DATA_DIR / "data.csv")
-        _write_team_csv(cur_obj, SITE_DATA_DIR.parent / "data.csv")
-        _write_todays_games_csv(cur_obj, today, SITE_DATA_DIR / "todays_games.csv")
-        _write_todays_games_csv(cur_obj, today, SITE_DATA_DIR.parent / "todays_games.csv")
-        _write_ranking_history_csv(cur_obj, SITE_DATA_DIR / "ranking_history.csv")
+        _write_team_csv(cur_obj, site_data_dir / "data.csv")
+        _write_team_csv(cur_obj, cfg.site_root / "data.csv")
+        _write_todays_games_csv(cur_obj, today, site_data_dir / "todays_games.csv")
+        _write_todays_games_csv(cur_obj, today, cfg.site_root / "todays_games.csv")
+        _write_ranking_history_csv(cur_obj, site_data_dir / "ranking_history.csv")
 
         # Build today & yesterday focused payloads for instant homepage/tab loading
         today_str = today.isoformat()
@@ -234,6 +251,7 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         tmrw_up.sort(key=lambda x: ((x.get("home_rank") or 400) + (x.get("away_rank") or 400)))
 
         daily_payload = {
+            "league": cfg.league,
             "season": current_season,
             "updated_at": cur_obj.get("updated_at", datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")),
             "today_date": today_str,
@@ -244,23 +262,25 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
             "tomorrow_upcoming": tmrw_up,
             "yesterday_final": _enrich_final(yest_final),
         }
-        (SITE_DATA_DIR / "daily.json").write_text(
+        (site_data_dir / "daily.json").write_text(
             json.dumps(daily_payload, separators=(",", ":")), encoding="utf-8"
         )
 
     manifest = {
+        "league": cfg.league,
         "current_season": current_season,
         "updated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
         "today_date": today.isoformat(),
         "seasons": available_seasons,
         "season_summaries": season_summaries,
     }
-    (SITE_DATA_DIR / "manifest.json").write_text(
+    (site_data_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2), encoding="utf-8"
     )
+    span_str = f"{min(available_seasons)}-{max(available_seasons)}" if available_seasons else "none"
     print(
-        f"Built site data in {SITE_DATA_DIR}: {len(available_seasons)} seasons "
-        f"({min(available_seasons)}-{max(available_seasons)}), current={current_season}"
+        f"Built {cfg.league} site data in {site_data_dir}: {len(available_seasons)} seasons "
+        f"({span_str}), current={current_season}"
     )
     return manifest
 
@@ -396,15 +416,20 @@ def normalize_venue_name(raw_loc: str) -> tuple[str, str]:
     return canon, city_hint
 
 
-def _build_coach_and_venue_indexes(season_files: list[Path]) -> None:
-    """Merge 2026+ live coaches into coach_history.json and build site/data/venues_index.json."""
+def _build_coach_and_venue_indexes(season_files: list[Path], cfg: LeagueConfig) -> None:
+    """Merge 2026+ live coaches into coach_history.json and build league venues_index.json."""
     # 1. Coach history + coaching trees
-    ch_src = DATA_DIR / "coach_history.json"
-    coach_hist: dict[str, list[dict]] = (
-        json.loads(ch_src.read_text(encoding="utf-8")) if ch_src.exists() else {}
-    )
-    th_src = DATA_DIR / "tourney_history.json"
-    th_data = json.loads(th_src.read_text(encoding="utf-8")) if th_src.exists() else {}
+    if cfg.use_men_archives:
+        ch_src = DATA_DIR / "coach_history.json"
+        coach_hist: dict[str, list[dict]] = (
+            json.loads(ch_src.read_text(encoding="utf-8")) if ch_src.exists() else {}
+        )
+        th_src = DATA_DIR / "tourney_history.json"
+        th_data = json.loads(th_src.read_text(encoding="utf-8")) if th_src.exists() else {}
+    else:
+        coach_hist = {}
+        th_data = {}
+
     seed_lookup: dict[tuple[int, int], int] = {}
     for tid_s, tobj in th_data.items():
         for app in tobj.get("appearances") or []:
@@ -429,7 +454,7 @@ def _build_coach_and_venue_indexes(season_files: list[Path]) -> None:
         obj = json.loads(sf.read_text(encoding="utf-8"))
 
         # Merge live season coaches (2026+) into coach_history
-        if s_num >= 2026:
+        if s_num >= 2026 or not cfg.use_men_archives:
             for t in obj.get("teams") or []:
                 cname = (t.get("coach") or "").strip()
                 if not cname:
@@ -488,18 +513,20 @@ def _build_coach_and_venue_indexes(season_files: list[Path]) -> None:
     for cname in coach_hist:
         coach_hist[cname].sort(key=lambda x: -x["season"])
 
-    (SITE_DATA_DIR / "coach_history.json").write_text(
+    (cfg.site_data_dir / "coach_history.json").write_text(
         json.dumps(coach_hist, separators=(",", ":")), encoding="utf-8"
     )
     trees_src = DATA_DIR / "coaching_trees.json"
-    if trees_src.exists():
-        shutil.copy2(trees_src, SITE_DATA_DIR / "coaching_trees.json")
+    if cfg.use_men_archives and trees_src.exists():
+        shutil.copy2(trees_src, cfg.site_data_dir / "coaching_trees.json")
+    else:
+        (cfg.site_data_dir / "coaching_trees.json").write_text("{}", encoding="utf-8")
 
     # Export top NBA arenas + top neutral-site venues + popular campus arenas for Venues hub
     venues_sorted = sorted(
         venue_stats.values(),
         key=lambda v: (0 if v["nba"] else 1, -v["neutral"], -v["games"]),
     )
-    (SITE_DATA_DIR / "venues_index.json").write_text(
+    (cfg.site_data_dir / "venues_index.json").write_text(
         json.dumps(venues_sorted[:250], separators=(",", ":")), encoding="utf-8"
     )

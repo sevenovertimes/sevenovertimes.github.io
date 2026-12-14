@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en" data-league="women">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SevenOvertimes Women's — NCAA Women's Basketball Cumulative Win Probability Analytics</title>
+  <meta name="description" content="NCAA women's college basketball rankings, game predictions, and win probability charts powered by Cumulative Win Probabilities." />
+  <link rel="stylesheet" href="../css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="header-top">
+        <a href="#rankings" class="brand">
+          <span class="brand-title">SevenOvertimes</span>
+          <span class="brand-badge">WBB</span>
+        </a>
+        <div class="header-controls">
+          <div class="league-switch" role="navigation" aria-label="Select league">
+            <a class="league-btn" href="../" data-league-switch="men">Men</a>
+            <a class="league-btn active" href="./" data-league-switch="women">Women</a>
+          </div>
+          <div class="update-pill" id="update-pill">
+            <span class="live-dot"></span>
+            <span id="updated-text">Loading...</span>
+          </div>
+          <select id="season-select" class="season-select" aria-label="Select season"></select>
+        </div>
+      </div>
+      <nav class="nav-bar" id="main-nav">
+        <a class="nav-link" data-route="rankings" href="#rankings">Rankings</a>
+        <a class="nav-link" data-route="today" href="#today">Today's Games</a>
+        <a class="nav-link" data-route="yesterday" href="#yesterday">Yesterday</a>
+        <a class="nav-link" data-route="conferences" href="#conferences">Conferences</a>
+        <a class="nav-link" data-route="players" href="#players">Player WPA</a>
+        <a class="nav-link" data-route="stats" href="#stats">Team Stats</a>
+        <a class="nav-link" data-route="tourney" data-feature="tourneyCentral" href="#tourney" style="display:none">Tourney Central</a>
+        <a class="nav-link" data-route="bracketology" data-feature="bracketology" href="#bracketology" style="display:none">Bracketology</a>
+        <a class="nav-link" data-route="tools" href="#tools">Tools</a>
+        <a class="nav-link" data-route="data" href="#data">Raw Data</a>
+        <a class="nav-link" data-route="blog" href="#blog">Blog</a>
+        <a class="nav-link" data-route="about" href="#about">About</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app" class="container">
+    <div class="loading">Loading SevenOvertimes Women's analytics...</div>
+  </main>
+
+  <footer class="site-footer">
+    <div>
+      <strong>SevenOvertimes</strong> &middot; Mark Bashuk &middot;
+      <a href="mailto:sevenovertimes@gmail.com">sevenovertimes@gmail.com</a> &middot;
+      <a href="https://x.com/SevenOvertimes" target="_blank" rel="noopener">@SevenOvertimes</a>
+    </div>
+    <div>
+      External:
+      <a href="https://www.espn.com/womens-college-basketball/" target="_blank" rel="noopener">ESPN</a> &middot;
+      <a href="https://masseyratings.com/cbw/ncaa-d1/ratings" target="_blank" rel="noopener">Massey</a>
+    </div>
+  </footer>
+
+  <script src="../js/app.js"></script>
+</body>
+</html>
