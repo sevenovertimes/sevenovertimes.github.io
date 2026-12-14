@@ -230,26 +230,34 @@
     app.innerHTML = `
       <div class="rankings-layout">
         <div class="kpi-grid rankings-kpi">
-          <div class="card kpi-card">
-            <div class="kpi-label">#1 Overall (${season - 1}-${String(season).slice(-2)})</div>
-            <div class="kpi-value">${top1 ? esc(top1.team) : "—"}</div>
-            <div class="kpi-sub">${top1 ? `Rating ${fmtDec(top1.rating, 4)} · (${top1.w}-${top1.l})` : ""}</div>
-          </div>
-          <div class="card kpi-card">
-            <div class="kpi-label">Toughest Schedule (#1 SOS)</div>
-            <div class="kpi-value">${bestSos ? esc(bestSos.team) : "—"}</div>
-            <div class="kpi-sub">${bestSos ? `SOS ${fmtDec(bestSos.sos, 4)} · Rank #${bestSos.rank}` : ""}</div>
-          </div>
-          <div class="card kpi-card">
-            <div class="kpi-label">Luckiest Team</div>
-            <div class="kpi-value">${luckiest ? esc(luckiest.team) : "—"}</div>
-            <div class="kpi-sub">${luckiest ? `${fmtSigned(luckiest.luck, 2)} wins vs Cume WP` : ""}</div>
-          </div>
-          <div class="card kpi-card">
-            <div class="kpi-label">Unluckiest Team</div>
-            <div class="kpi-value">${unluckiest ? esc(unluckiest.team) : "—"}</div>
-            <div class="kpi-sub">${unluckiest ? `${fmtSigned(unluckiest.luck, 2)} wins vs Cume WP` : ""}</div>
-          </div>
+          ${top1
+            ? `<a class="card kpi-card kpi-card-link" href="#team/${season}/${top1.team_id}">
+                 <div class="kpi-label">#1 Overall (${season - 1}-${String(season).slice(-2)})</div>
+                 <div class="kpi-value">${esc(top1.team)}</div>
+                 <div class="kpi-sub">Rating ${fmtDec(top1.rating, 4)} · (${top1.w}-${top1.l})</div>
+               </a>`
+            : `<div class="card kpi-card"><div class="kpi-label">#1 Overall</div><div class="kpi-value">—</div></div>`}
+          ${bestSos
+            ? `<a class="card kpi-card kpi-card-link" href="#team/${season}/${bestSos.team_id}">
+                 <div class="kpi-label">Toughest Schedule (#1 SOS)</div>
+                 <div class="kpi-value">${esc(bestSos.team)}</div>
+                 <div class="kpi-sub">SOS ${fmtDec(bestSos.sos, 4)} · Rank #${bestSos.rank}</div>
+               </a>`
+            : `<div class="card kpi-card"><div class="kpi-label">Toughest Schedule (#1 SOS)</div><div class="kpi-value">—</div></div>`}
+          ${luckiest
+            ? `<a class="card kpi-card kpi-card-link" href="#team/${season}/${luckiest.team_id}">
+                 <div class="kpi-label">Luckiest Team</div>
+                 <div class="kpi-value">${esc(luckiest.team)}</div>
+                 <div class="kpi-sub">${fmtSigned(luckiest.luck, 2)} wins vs Cume WP</div>
+               </a>`
+            : `<div class="card kpi-card"><div class="kpi-label">Luckiest Team</div><div class="kpi-value">—</div></div>`}
+          ${unluckiest
+            ? `<a class="card kpi-card kpi-card-link" href="#team/${season}/${unluckiest.team_id}">
+                 <div class="kpi-label">Unluckiest Team</div>
+                 <div class="kpi-value">${esc(unluckiest.team)}</div>
+                 <div class="kpi-sub">${fmtSigned(unluckiest.luck, 2)} wins vs Cume WP</div>
+               </a>`
+            : `<div class="card kpi-card"><div class="kpi-label">Unluckiest Team</div><div class="kpi-value">—</div></div>`}
           <div class="card kpi-card">
             <div class="kpi-label">Season Coverage</div>
             <div class="kpi-value">${(data.game_count || 0).toLocaleString()}</div>
