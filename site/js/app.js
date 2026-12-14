@@ -144,6 +144,7 @@
     "rose garden": "Moda Center",
     "sprint center": "T-Mobile Center",
     "scottrade center": "Enterprise Center",
+    "toyota center (houston)": "Toyota Center",
   };
 
   function normalizeVenueName(raw) {
@@ -904,7 +905,7 @@
                   <td>${wpBar(myWp)}</td>
                   <td class="num">${gameLuck != null ? fmtSigned(gameLuck, 2) : "—"}</td>
                   <td class="num">${miles > 0 ? Math.round(miles).toLocaleString() : "—"}</td>
-                  <td>${g.chart ? `<a href="#game/${g.id}">Chart →</a>` : "—"}</td>
+                  <td>${g.id ? `<a href="#game/${g.id}">${g.chart ? "Chart →" : "Game →"}</a>` : "—"}</td>
                 </tr>`;
               })
               .join("")}
@@ -1011,14 +1012,185 @@
     }
   }
 
+  async function fetchLiveEspnGameSummary(gameId) {
+    const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/summary?event=${encodeURIComponent(gameId)}`;
+    const data = await fetchJson(url);
+    const hc = ((data.header && data.header.competitions) || [])[0];
+    if (!hc) throw new Error("No competition header in ESPN summary");
+    const comps = hc.competitors || [];
+    const homeC = comps.find((c) => c.homeAway === "home") || comps[0];
+    const awayC = comps.find((c) => c.homeAway === "away") || comps[1];
+    const hid = Number(homeC.id || (homeC.team && homeC.team.id) || 0);
+    const aid = Number(awayC.id || (awayC.team && awayC.team.id) || 0);
+    const hName = (homeC.team && (homeC.team.location || homeC.team.shortDisplayName)) || "Home";
+    const aName = (awayC.team && (awayC.team.location || awayC.team.shortDisplayName)) || "Away";
+    const hs = Number(homeC.score || 0);
+    const as_ = Number(awayC.score || 0);
+    const dateIso = (hc.date || "").slice(0, 10);
+    const yrNum = dateIso ? (Number(dateIso.slice(5, 7)) >= 10 ? Number(dateIso.slice(0, 4)) + 1 : Number(dateIso.slice(0, 4))) : state.currentSeason;
+    const venueObj = (data.gameInfo && data.gameInfo.venue) || {};
+    const addr = venueObj.address || {};
+    const cs = [addr.city, addr.state].filter(Boolean).join(", ");
+    const loc = venueObj.fullName && cs ? `${venueObj.fullName} (${cs})` : (venueObj.fullName || cs || "");
+
+    const parseMinsLeft = (per, clk) => {
+      const parts = String(clk || "0:00").split(":");
+      const sec = parts.length === 2 ? Number(parts[0]) * 60 + Number(parts[1]) : Number(parts[0]) || 0;
+      if (per === 1) return 20 + sec / 60;
+      if (per === 2) return sec / 60;
+      return Math.max(0, sec / 60);
+    };
+    const playWp = (minsLeft, margin) => {
+      if (minsLeft <= 0) return margin > 0 ? 1 : margin < 0 ? 0 : 0.5;
+      const sd = 14.5 * Math.sqrt(Math.max(minsLeft, 0.25) / 40);
+      const x = Math.max(-20, Math.min(20, (1.702 * margin) / sd));
+      return 1 / (1 + Math.exp(-x));
+    };
+
+    const rawPlays = data.plays || [];
+    const curve = [];
+    const wpaMap = new Map();
+    const buckets = [
+      [35, 999, 0.1], [30, 35, 0.2], [25, 30, 0.3], [20, 25, 0.4],
+      [15, 20, 0.8], [10, 15, 0.9], [5, 10, 1.0], [-999, 5, 1.0],
+    ];
+    const bSum = new Array(8).fill(0);
+    const bWt = new Array(8).fill(0);
+    let prevWp = 0.5;
+    for (let i = 0; i < rawPlays.length; i++) {
+      const p = rawPlays[i];
+      const per = Number((p.period && p.period.number) || 1);
+      const minsLeft = parseMinsLeft(per, p.clock && p.clock.displayValue);
+      const phs = Number(p.homeScore || 0);
+      const pas = Number(p.awayScore || 0);
+      const margin = phs - pas;
+      const curWp = playWp(minsLeft, margin);
+      const delta = curWp - prevWp;
+      const ptid = Number((p.team && p.team.id) || 0);
+      const ppid = Number((p.participants && p.participants[0] && p.participants[0].athlete && p.participants[0].athlete.id) || 0);
+      if (ppid && ptid) {
+        const signed = ptid === hid ? delta : -delta;
+        const k = `${ppid}:${ptid}`;
+        wpaMap.set(k, (wpaMap.get(k) || 0) + signed);
+      }
+      prevWp = curWp;
+      const nxtMins = i + 1 < rawPlays.length
+        ? parseMinsLeft(Number((rawPlays[i + 1].period && rawPlays[i + 1].period.number) || 1), rawPlays[i + 1].clock && rawPlays[i + 1].clock.displayValue)
+        : 0;
+      const dt = minsLeft >= nxtMins ? Math.max(0.02, Math.min(2.5, minsLeft - nxtMins)) : 0.05;
+      for (let b = 0; b < 8; b++) {
+        if (minsLeft >= buckets[b][0] && minsLeft < buckets[b][1]) {
+          bSum[b] += curWp * dt; bWt[b] += dt; break;
+        }
+      }
+      if (i === 0 || i === rawPlays.length - 1 || minsLeft <= 2.5 || i % 2 === 0 || Math.abs(delta) >= 0.025) {
+        curve.push([per, Number(minsLeft.toFixed(2)), Number(curWp.toFixed(4)), margin, `${pas}-${phs}`, String(p.text || "").slice(0, 80)]);
+      }
+    }
+    let wNum = 0, wDen = 0;
+    for (let b = 0; b < 8; b++) {
+      if (bWt[b] > 0) { wNum += (bSum[b] / bWt[b]) * buckets[b][2]; wDen += buckets[b][2]; }
+    }
+    const homeWp = wDen > 0 ? wNum / wDen : (1 / (1 + Math.exp(-(hs - as_) / 9.5)));
+
+    // Parse team boxscore & player stats
+    const boxOut = { home: {}, away: {} };
+    const parseMadeAtt = (v) => { const p = String(v || "0-0").split("-"); return [Number(p[0]) || 0, Number(p[1]) || 0]; };
+    for (const bt of (data.boxscore && data.boxscore.teams) || []) {
+      const tid = Number((bt.team && bt.team.id) || 0);
+      const sm = {};
+      for (const s of bt.statistics || []) sm[s.name] = s.displayValue;
+      const [fgm, fga] = parseMadeAtt(sm["fieldGoalsMade-fieldGoalsAttempted"]);
+      const [tpm, tpa] = parseMadeAtt(sm["threePointFieldGoalsMade-threePointFieldGoalsAttempted"]);
+      const [ftm, fta] = parseMadeAtt(sm["freeThrowsMade-freeThrowsAttempted"]);
+      const oreb = Number(sm.offensiveRebounds || 0);
+      const dreb = Number(sm.defensiveRebounds || 0);
+      const to = Number(sm.totalTurnovers || sm.turnovers || 0);
+      const parsed = {
+        fgm, fga, tpm, tpa, ftm, fta, oreb, dreb, reb: oreb + dreb,
+        ast: Number(sm.assists || 0), to,
+        largest_lead: Number(sm.largestLead || 0),
+        poss: Number(Math.max(1, fga + 0.475 * fta - oreb + to).toFixed(1)),
+      };
+      if (tid === hid) boxOut.home = parsed;
+      else if (tid === aid) boxOut.away = parsed;
+    }
+
+    const pInfo = new Map();
+    for (const grp of (data.boxscore && data.boxscore.players) || []) {
+      const tid = Number((grp.team && grp.team.id) || 0);
+      const tnm = tid === hid ? hName : aName;
+      const st0 = (grp.statistics || [])[0] || {};
+      const keys = st0.keys || st0.names || [];
+      const iPts = keys.indexOf("points") !== -1 ? keys.indexOf("points") : keys.indexOf("PTS");
+      const iReb = keys.indexOf("rebounds") !== -1 ? keys.indexOf("rebounds") : keys.indexOf("REB");
+      const iAst = keys.indexOf("assists") !== -1 ? keys.indexOf("assists") : keys.indexOf("AST");
+      for (const a of st0.athletes || []) {
+        const pid = Number((a.athlete && a.athlete.id) || 0);
+        const st = a.stats || [];
+        if (pid) {
+          pInfo.set(`${pid}:${tid}`, {
+            name: (a.athlete && a.athlete.displayName) || "Player",
+            team: tnm,
+            pts: iPts >= 0 ? Number(st[iPts] || 0) : 0,
+            reb: iReb >= 0 ? Number(st[iReb] || 0) : 0,
+            ast: iAst >= 0 ? Number(st[iAst] || 0) : 0,
+          });
+        }
+      }
+    }
+    const wpaLeaders = [...wpaMap.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([k, val]) => {
+        const pi = pInfo.get(k) || { name: "Player", team: "", pts: 0, reb: 0, ast: 0 };
+        return { ...pi, wpa: Number((val * 100).toFixed(2)) };
+      });
+
+    return {
+      id: String(gameId),
+      season: yrNum,
+      date: dateIso,
+      home: hName, home_id: hid, home_score: hs, home_wp: Number(homeWp.toFixed(4)),
+      away: aName, away_id: aid, away_score: as_, away_wp: Number((1 - homeWp).toFixed(4)),
+      neutral: hc.neutralSite ? 1 : 0,
+      conf_game: hc.conferenceCompetition ? 1 : 0,
+      ot: Math.max(0, Number(((hc.status && hc.status.period) || 2) - 2)),
+      location: loc,
+      curve,
+      box: boxOut,
+      wpa_leaders: wpaLeaders,
+      source: "espn_live_fallback",
+    };
+  }
+
   async function renderGameChart(gameId) {
     setActiveNav("game");
     const app = $("#app");
-    let g;
+    app.innerHTML = `<div class="loading">Loading game play-by-play &amp; box score...</div>`;
+    let g = null;
     try {
       g = await fetchJson(`data/games/${gameId}.json`);
     } catch {
-      app.innerHTML = `<div class="card empty-state">Interactive play-by-play chart is not cached for Game ${esc(gameId)}. <a href="#today">Back to Games</a></div>`;
+      try {
+        g = await fetchLiveEspnGameSummary(gameId);
+      } catch {
+        // Final fallback: pull basic metadata from current season JSON if available
+        const sd = await getSeason(state.currentSeason).catch(() => null);
+        const found = sd && (sd.games || []).find((x) => String(x.id) === String(gameId));
+        if (found) {
+          g = {
+            id: String(found.id), season: state.currentSeason, date: found.date,
+            home: found.home, home_id: found.home_id, home_score: found.hs, home_wp: found.h_wp != null ? found.h_wp : 0.5,
+            away: found.away, away_id: found.away_id, away_score: found.as, away_wp: found.a_wp != null ? found.a_wp : 0.5,
+            neutral: found.neut, conf_game: found.conf, ot: found.ot, location: found.loc || "",
+            curve: [], box: { home: {}, away: {} }, wpa_leaders: [],
+          };
+        }
+      }
+    }
+    if (!g) {
+      app.innerHTML = `<div class="card empty-state">Game ${esc(gameId)} could not be loaded. <a href="#today">Back to Games</a></div>`;
       return;
     }
 
@@ -1053,7 +1225,9 @@
 
       <div class="card" style="margin-bottom:18px">
         <h3 class="section-title">Play-by-Play Win Probability (${esc(g.home)} Win %)</h3>
-        <div class="chart-box"><canvas id="game-wp-canvas"></canvas></div>
+        ${curve.length
+          ? `<div class="chart-box"><canvas id="game-wp-canvas"></canvas></div>`
+          : `<div class="empty-state">Play-by-play timeline was not available from ESPN for this game — Cumulative Win Probability was estimated from the final score margin.</div>`}
         <div style="font-size:.78rem;color:var(--text-muted);margin-top:8px">
           ${g.pregame_spread != null ? `Pre-game spread: <strong>${esc(g.home)} ${fmtSigned(-g.pregame_spread, 1)}</strong> · ` : ""}Final outcome: <strong>${esc(homeWon ? g.home : g.away)}</strong> won by ${Math.abs(g.home_score - g.away_score)} ·
           SevenOvertimes Cumulative Win Probability weights late-game performance while preventing garbage-time points from distorting team evaluation.
@@ -2311,7 +2485,7 @@
           <td><strong>${g.as}–${g.hs}</strong>${g.ot ? ` (${g.ot}OT)` : ""}</td>
           <td>${g.neut ? '<span class="badge badge-neu">Neutral</span>' : "Home"}${g.conf ? ' <span class="badge badge-neu">Conf</span>' : ""}</td>
           <td class="num">${wwp != null ? fmtPct(wwp, 1) : "—"}</td>
-          <td>${g.chart ? `<a href="#game/${g.id}">Chart →</a>` : "—"}</td>
+          <td>${g.id ? `<a href="#game/${g.id}">${g.chart ? "Chart →" : "Game →"}</a>` : "—"}</td>
         </tr>`;
       }).join("") || `<tr><td colspan="7" class="empty-state">No games match filter.</td></tr>`;
     }

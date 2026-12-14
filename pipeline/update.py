@@ -60,7 +60,16 @@ def main():
     print(f"=== SevenOvertimes Pipeline | mode={args.mode} | season={season} | today={today} ===")
 
     if args.mode == "rebuild-site":
-        build_all(current_season=detect_current_season(today), today=today)
+        # Ensure current-season per-game chart JSONs are present before deploying static site!
+        from pipeline.config import RAW_CACHE_DIR, SITE_GAMES_DIR
+        cur_s = detect_current_season(today)
+        cache_db = RAW_CACHE_DIR / f"season_{cur_s}.sqlite"
+        existing_charts = sum(1 for _ in SITE_GAMES_DIR.glob("*.json"))
+        if existing_charts < 50 and cache_db.exists() and cache_db.stat().st_size >= 100_000:
+            print(f"  Exporting current-season ({cur_s}) game charts from {cache_db.name}...")
+            models = WinProbModels()
+            compute_season(cur_s, models, export_game_charts=True, as_of_date=min(today, season_date_bounds(cur_s)[1]))
+        build_all(current_season=cur_s, today=today)
         print(f"Done in {time.time() - t0:.1f}s")
         return
 

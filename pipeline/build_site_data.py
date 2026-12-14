@@ -371,6 +371,7 @@ VENUE_ALIASES: dict[str, str] = {
     "sprint center": "T-Mobile Center",
     "scottrade center": "Enterprise Center",
     "kfc yum! center": "KFC Yum! Center",
+    "toyota center (houston)": "Toyota Center",
 }
 
 _PAREN_CITY_RE = re.compile(r"\s*\([^()]*,\s*[A-Z]{2}\)\s*$")
