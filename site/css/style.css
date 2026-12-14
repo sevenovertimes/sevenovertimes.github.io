@@ -72,11 +72,6 @@ a:hover { text-decoration: underline; }
   font-weight: 800;
   letter-spacing: -0.02em;
 }
-.brand-sub {
-  font-size: 0.78rem;
-  opacity: 0.8;
-  font-weight: 500;
-}
 
 .header-controls {
   display: flex;
@@ -658,7 +653,6 @@ a.tree-node:hover {
   .brand-title {
     font-size: 1.1rem;
   }
-  .brand-sub,
   .update-pill,
   .mobile-hide-btn {
     display: none;
