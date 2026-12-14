@@ -650,3 +650,22 @@ a.tree-node:hover {
   background: var(--accent-soft);
   text-decoration: none;
 }
+
+/* Mobile-first Team Rankings layout (start with rankings table, move KPI summary boxes below) */
+.rankings-layout {
+  display: flex;
+  flex-direction: column;
+}
+@media (max-width: 768px) {
+  .container {
+    padding: 12px 12px;
+  }
+  .rankings-main {
+    order: 1;
+  }
+  .rankings-kpi {
+    order: 2;
+    margin-top: 18px;
+    margin-bottom: 0;
+  }
+}

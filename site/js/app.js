@@ -228,77 +228,81 @@
     const confs = [...new Set(teams.map((t) => t.conf).filter(Boolean))].sort();
 
     app.innerHTML = `
-      <div class="kpi-grid">
-        <div class="card kpi-card">
-          <div class="kpi-label">#1 Overall (${season - 1}-${String(season).slice(-2)})</div>
-          <div class="kpi-value">${top1 ? esc(top1.team) : "—"}</div>
-          <div class="kpi-sub">${top1 ? `Rating ${fmtDec(top1.rating, 4)} · (${top1.w}-${top1.l})` : ""}</div>
+      <div class="rankings-layout">
+        <div class="kpi-grid rankings-kpi">
+          <div class="card kpi-card">
+            <div class="kpi-label">#1 Overall (${season - 1}-${String(season).slice(-2)})</div>
+            <div class="kpi-value">${top1 ? esc(top1.team) : "—"}</div>
+            <div class="kpi-sub">${top1 ? `Rating ${fmtDec(top1.rating, 4)} · (${top1.w}-${top1.l})` : ""}</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Toughest Schedule (#1 SOS)</div>
+            <div class="kpi-value">${bestSos ? esc(bestSos.team) : "—"}</div>
+            <div class="kpi-sub">${bestSos ? `SOS ${fmtDec(bestSos.sos, 4)} · Rank #${bestSos.rank}` : ""}</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Luckiest Team</div>
+            <div class="kpi-value">${luckiest ? esc(luckiest.team) : "—"}</div>
+            <div class="kpi-sub">${luckiest ? `${fmtSigned(luckiest.luck, 2)} wins vs Cume WP` : ""}</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Unluckiest Team</div>
+            <div class="kpi-value">${unluckiest ? esc(unluckiest.team) : "—"}</div>
+            <div class="kpi-sub">${unluckiest ? `${fmtSigned(unluckiest.luck, 2)} wins vs Cume WP` : ""}</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Season Coverage</div>
+            <div class="kpi-value">${(data.game_count || 0).toLocaleString()}</div>
+            <div class="kpi-sub">${teams.length} D1 teams · ${data.algo_version === "v3_logit_ridge_cume_wp" ? "v3 Logit-Ridge CumeWP" : "Complete Archive"}</div>
+          </div>
         </div>
-        <div class="card kpi-card">
-          <div class="kpi-label">Toughest Schedule (#1 SOS)</div>
-          <div class="kpi-value">${bestSos ? esc(bestSos.team) : "—"}</div>
-          <div class="kpi-sub">${bestSos ? `SOS ${fmtDec(bestSos.sos, 4)} · Rank #${bestSos.rank}` : ""}</div>
-        </div>
-        <div class="card kpi-card">
-          <div class="kpi-label">Luckiest Team</div>
-          <div class="kpi-value">${luckiest ? esc(luckiest.team) : "—"}</div>
-          <div class="kpi-sub">${luckiest ? `${fmtSigned(luckiest.luck, 2)} wins vs Cume WP` : ""}</div>
-        </div>
-        <div class="card kpi-card">
-          <div class="kpi-label">Unluckiest Team</div>
-          <div class="kpi-value">${unluckiest ? esc(unluckiest.team) : "—"}</div>
-          <div class="kpi-sub">${unluckiest ? `${fmtSigned(unluckiest.luck, 2)} wins vs Cume WP` : ""}</div>
-        </div>
-        <div class="card kpi-card">
-          <div class="kpi-label">Season Coverage</div>
-          <div class="kpi-value">${(data.game_count || 0).toLocaleString()}</div>
-          <div class="kpi-sub">${teams.length} D1 teams · ${data.sos_weight ? `SOS Wt ${(data.sos_weight * 100).toFixed(1)}%` : "Complete Archive"}</div>
-        </div>
-      </div>
 
-      <div class="toolbar">
-        <div class="toolbar-group">
-          <input id="rk-search" class="input" type="search" placeholder="Search team or conference..." value="${esc(state.rankFilter.search)}" />
-          <select id="rk-conf" class="select">
-            <option value="">All Conferences (${confs.length})</option>
-            ${confs.map((c) => `<option value="${esc(c)}" ${state.rankFilter.conf === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
-          </select>
-        </div>
-        <div class="toolbar-group">
-          ${[
-            ["all", "All D1"],
-            ["top25", "Top 25"],
-            ["power", "Power Confs"],
-            ["undefeated", "Undefeated"],
-            ["unlucky", "Unluckiest"],
-            ["lucky", "Luckiest"],
-          ]
-            .map(([id, lbl]) => `<button class="pill-btn ${state.rankFilter.pill === id ? "active" : ""}" data-pill="${id}">${lbl}</button>`)
-            .join("")}
-          <a class="btn btn-secondary" href="data.csv" download>CSV</a>
-        </div>
-      </div>
+        <div class="rankings-main">
+          <div class="toolbar">
+            <div class="toolbar-group">
+              <input id="rk-search" class="input" type="search" placeholder="Search team or conference..." value="${esc(state.rankFilter.search)}" />
+              <select id="rk-conf" class="select">
+                <option value="">All Conferences (${confs.length})</option>
+                ${confs.map((c) => `<option value="${esc(c)}" ${state.rankFilter.conf === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="toolbar-group">
+              ${[
+                ["all", "All D1"],
+                ["top25", "Top 25"],
+                ["power", "Power Confs"],
+                ["undefeated", "Undefeated"],
+                ["unlucky", "Unluckiest"],
+                ["lucky", "Luckiest"],
+              ]
+                .map(([id, lbl]) => `<button class="pill-btn ${state.rankFilter.pill === id ? "active" : ""}" data-pill="${id}">${lbl}</button>`)
+                .join("")}
+              <a class="btn btn-secondary" href="data.csv" download>CSV</a>
+            </div>
+          </div>
 
-      <div class="table-wrap">
-        <table class="data-table" id="rankings-table">
-          <thead>
-            <tr>
-              <th data-sort="rank">Rk</th>
-              <th data-sort="team">Team</th>
-              <th data-sort="conf">Conf</th>
-              <th data-sort="w" class="num">W-L</th>
-              <th data-sort="cw" class="num">Conf</th>
-              <th data-sort="rating" class="num">Rating</th>
-              <th data-sort="avg_wp" class="num">Avg Win Prob</th>
-              <th data-sort="sos" class="num">SOS</th>
-              <th data-sort="pace" class="num">Pace</th>
-              <th data-sort="luck" class="num">Luck</th>
-              <th data-sort="efg" class="num">eFG%</th>
-              <th data-sort="off_eff" class="num">Off Eff</th>
-            </tr>
-          </thead>
-          <tbody id="rankings-tbody"></tbody>
-        </table>
+          <div class="table-wrap">
+            <table class="data-table" id="rankings-table">
+              <thead>
+                <tr>
+                  <th data-sort="rank">Rk</th>
+                  <th data-sort="team">Team</th>
+                  <th data-sort="conf">Conf</th>
+                  <th data-sort="w" class="num">W-L</th>
+                  <th data-sort="cw" class="num">Conf</th>
+                  <th data-sort="rating" class="num">Rating</th>
+                  <th data-sort="avg_wp" class="num">Avg Win Prob</th>
+                  <th data-sort="sos" class="num">SOS</th>
+                  <th data-sort="pace" class="num">Pace</th>
+                  <th data-sort="luck" class="num">Luck</th>
+                  <th data-sort="efg" class="num">eFG%</th>
+                  <th data-sort="off_eff" class="num">Off Eff</th>
+                </tr>
+              </thead>
+              <tbody id="rankings-tbody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
     `;
 
