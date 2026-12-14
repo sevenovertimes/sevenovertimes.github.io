@@ -20,17 +20,23 @@ from pipeline.config import (
     detect_current_season,
     get_league_config,
 )
-from pipeline.model import classify_quadrant, game_travel_miles, load_geo_lookups
+from pipeline.model import apply_trip_chained_travel, classify_quadrant, load_geo_lookups
 
 
-def _enrich_season_resume_and_travel(obj: dict, school_meta: dict, city_coords: dict) -> None:
-    """Ensure every season (including 2008-2025 archive) has Q1-Q4 resume & travel distance."""
+def _enrich_season_resume_and_travel(obj: dict, school_meta: dict, city_coords: dict, league: str = "men") -> None:
+    """Ensure every season (2008-2027 archive + live) has Q1-Q4 resume & v2 trip-chained travel."""
     teams = obj.get("teams") or []
     games = obj.get("games") or []
     if not teams or not games:
         return
-    # Skip if already populated by v3 compute_season
-    if teams[0].get("resume") is not None and teams[0].get("travel_rank") is not None:
+
+    # Always upgrade travel to v2_chained (fixes Maui/international MTEs & multi-day trip chaining!)
+    if obj.get("travel_model") != "v2_chained":
+        apply_trip_chained_travel(teams, games, school_meta, city_coords, league=league)
+        obj["travel_model"] = "v2_chained"
+
+    # Skip resume computation if already populated
+    if teams[0].get("resume") is not None:
         return
 
     rank_by_id = {t["team_id"]: t.get("rank", 365) for t in teams}
@@ -41,42 +47,19 @@ def _enrich_season_resume_and_travel(obj: dict, school_meta: dict, city_coords: 
         "home": [0, 0], "away": [0, 0], "neut": [0, 0],
         "top25": [0, 0], "top50": [0, 0], "top100": [0, 0],
     })
-    miles_tot = defaultdict(float)
-    trips_cnt = defaultdict(int)
-    longest: dict[int, dict | None] = {}
 
     for g in games:
         hid, aid = g.get("home_id"), g.get("away_id")
         hs, as_ = g.get("hs", 0), g.get("as", 0)
         is_neut = bool(g.get("neut"))
         home_won = hs > as_
-        loc = g.get("loc") or ""
-
-        h_mi = g.get("h_mi")
-        if h_mi is None:
-            h_mi = game_travel_miles(hid, aid, True, is_neut, loc, school_meta, city_coords) if hid in d1_ids else 0.0
-            g["h_mi"] = h_mi
-        a_mi = g.get("a_mi")
-        if a_mi is None:
-            a_mi = game_travel_miles(aid, hid, False, is_neut, loc, school_meta, city_coords) if aid in d1_ids else 0.0
-            g["a_mi"] = a_mi
 
         if hid in d1_ids:
             loc_k = "neut" if is_neut else "home"
             resume_acc[hid][loc_k][0 if home_won else 1] += 1
-            if h_mi > 0:
-                miles_tot[hid] += h_mi
-                trips_cnt[hid] += 1
-                if longest.get(hid) is None or h_mi > longest[hid]["miles"]:
-                    longest[hid] = {"miles": h_mi, "opp": g.get("away", ""), "loc": loc, "date": g.get("date", "")}
         if aid in d1_ids:
             loc_k = "neut" if is_neut else "away"
             resume_acc[aid][loc_k][1 if home_won else 0] += 1
-            if a_mi > 0:
-                miles_tot[aid] += a_mi
-                trips_cnt[aid] += 1
-                if longest.get(aid) is None or a_mi > longest[aid]["miles"]:
-                    longest[aid] = {"miles": a_mi, "opp": g.get("home", ""), "loc": loc, "date": g.get("date", "")}
 
         if hid in d1_ids and aid in d1_ids:
             h_rk = rank_by_id.get(hid, 365)
@@ -90,18 +73,7 @@ def _enrich_season_resume_and_travel(obj: dict, school_meta: dict, city_coords: 
                     resume_acc[aid][key][1 if home_won else 0] += 1
 
     for t in teams:
-        tid = t["team_id"]
-        t["resume"] = resume_acc[tid]
-        tm = round(miles_tot[tid], 1)
-        tc = trips_cnt[tid]
-        t["travel_miles"] = tm
-        t["travel_trips"] = tc
-        t["travel_avg"] = round(tm / tc, 1) if tc > 0 else 0.0
-        t["longest_trip"] = longest.get(tid)
-
-    ranked_t = sorted(teams, key=lambda x: (-x["travel_miles"], x["team"]))
-    for idx, t in enumerate(ranked_t, 1):
-        t["travel_rank"] = idx
+        t["resume"] = resume_acc[t["team_id"]]
 
 
 def build_all(current_season: int | None = None, today: datetime.date | None = None, league: str = "men") -> dict:
@@ -131,7 +103,7 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         except ValueError:
             continue
         obj = json.loads(sf.read_text(encoding="utf-8"))
-        _enrich_season_resume_and_travel(obj, school_meta, city_coords)
+        _enrich_season_resume_and_travel(obj, school_meta, city_coords, league=cfg.league)
         available_seasons.append(s_num)
 
         # Copy full season JSON to league site_seasons_dir/{season}.json

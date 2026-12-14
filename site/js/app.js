@@ -678,9 +678,11 @@
       const won = myScore > oppScore;
       const myWp = isHome ? g.h_wp : g.a_wp;
       const miles = isHome ? (g.h_mi || 0) : (g.a_mi || 0);
+      const fromHome = isHome ? (g.h_home_mi != null ? g.h_home_mi : miles) : (g.a_home_mi != null ? g.a_home_mi : miles);
+      const tleg = isHome ? (g.h_tleg || "") : (g.a_tleg || "");
       const siteLabel = g.neut ? "N" : isHome ? "vs" : "@";
       const oppRank = oppObj ? oppObj.rank : null;
-      return { g, isHome, oppName, oppId, oppObj, oppRank, myScore, oppScore, won, myWp, miles, siteLabel };
+      return { g, isHome, oppName, oppId, oppObj, oppRank, myScore, oppScore, won, myWp, miles, fromHome, tleg, siteLabel };
     });
 
     const bestWins = enrichedGames
@@ -1038,7 +1040,7 @@
                   <td><span class="badge ${won ? "badge-pos" : "badge-neg"}">${won ? "W" : "L"}</span> ${myScore}-${oppScore}${g.ot ? ` (${g.ot}OT)` : ""}</td>
                   <td>${wpBar(myWp)}</td>
                   <td class="num">${gameLuck != null ? fmtSigned(gameLuck, 2) : "—"}</td>
-                  <td class="num">${miles > 0 ? Math.round(miles).toLocaleString() : "—"}</td>
+                  <td class="num">${x.tleg === "stay" ? '<span class="sub-rank">At site</span>' : (miles > 0 ? Math.round(miles).toLocaleString() : "—")}</td>
                   <td>${g.id ? `<a href="#game/${g.id}">${g.chart ? "Chart →" : "Game →"}</a>` : "—"}</td>
                 </tr>`;
               })
@@ -1051,23 +1053,39 @@
         <div class="card">
           <h3 class="section-title">Distance Traveled (${season - 1}-${String(season).slice(-2)})</h3>
           <div style="font-size:.86rem;color:var(--text-muted);margin-bottom:10px">
-            Total one-way road &amp; neutral distance: <strong>${team.travel_miles != null ? Math.round(team.travel_miles).toLocaleString() : 0} miles</strong>
+            Total round-trip distance (trip-chained): <strong>${team.travel_miles != null ? Math.round(team.travel_miles).toLocaleString() : 0} miles</strong> across <strong>${team.travel_trips || 0} trips</strong>
             ${team.travel_rank ? `(<a href="#travel/${season}/${team.team_id}"><strong>National Rank #${team.travel_rank}</strong> — See #1 &amp; Full Leaderboard →</a>)` : `<a href="#travel/${season}/${team.team_id}">View Travel Leaderboard →</a>`}
-            ${team.longest_trip ? `<br>Longest trip: <strong>${Math.round(team.longest_trip.miles).toLocaleString()} mi</strong> vs. ${esc(team.longest_trip.opp)} (${fmtDateShort(team.longest_trip.date)})` : ""}
+            ${team.longest_trip ? `<br>Farthest destination: <strong>${Math.round(team.longest_trip.miles).toLocaleString()} mi</strong> from campus vs. ${esc(team.longest_trip.opp)} (${fmtDateShort(team.longest_trip.date)})` : ""}
           </div>
           <div class="table-wrap" style="max-height:320px;overflow:auto">
             <table class="data-table">
-              <thead><tr><th>Date</th><th>Site</th><th>Opponent</th><th>Location</th><th class="num">Miles</th></tr></thead>
+              <thead><tr><th>Date</th><th>Site</th><th>Opponent</th><th>Location</th><th class="num" title="Actual travel leg to reach this game (0 mi if staying at multi-day tournament site)">Travel Leg</th><th class="num" title="One-way great-circle distance from team campus to venue">From Home</th></tr></thead>
               <tbody>
-                ${travelTrips.map((x) => `<tr>
-                  <td>${fmtDateShort(x.g.date)}</td>
-                  <td>${x.siteLabel}</td>
-                  <td>${x.oppObj ? teamLink(x.oppObj.team, x.oppObj.team_id, season, x.oppObj.logo) : esc(x.oppName)}</td>
-                  <td style="font-size:.8rem;color:var(--text-muted)">${x.g.loc ? venueLink(x.g.loc) : "—"}</td>
-                  <td class="num"><strong>${x.miles > 0 ? Math.round(x.miles).toLocaleString() : "—"}</strong></td>
-                </tr>`).join("") || `<tr><td colspan="5" class="empty-state">No road or neutral trips recorded yet.</td></tr>`}
+                ${travelTrips.map((x) => {
+                  const legHtml = x.tleg === "stay"
+                    ? '<span class="badge badge-neu">At site</span>'
+                    : x.tleg === "swing"
+                      ? `<strong>${Math.round(x.miles).toLocaleString()}</strong> <span class="sub-rank">(swing)</span>`
+                      : x.tleg === "local"
+                        ? '<span class="sub-rank">&lt;5 mi</span>'
+                        : (x.miles > 0 ? `<strong>${Math.round(x.miles).toLocaleString()}</strong>` : "—");
+                  const homeHtml = x.fromHome > 0
+                    ? `${Math.round(x.fromHome).toLocaleString()} mi`
+                    : (x.tleg === "local" ? "&lt;5 mi" : "—");
+                  return `<tr>
+                    <td>${fmtDateShort(x.g.date)}</td>
+                    <td>${x.siteLabel}</td>
+                    <td>${x.oppObj ? teamLink(x.oppObj.team, x.oppObj.team_id, season, x.oppObj.logo) : esc(x.oppName)}</td>
+                    <td style="font-size:.8rem;color:var(--text-muted)">${x.g.loc ? venueLink(x.g.loc) : "—"}</td>
+                    <td class="num">${legHtml}</td>
+                    <td class="num" style="color:var(--text-muted)">${homeHtml}</td>
+                  </tr>`;
+                }).join("") || `<tr><td colspan="6" class="empty-state">No road or neutral trips recorded yet.</td></tr>`}
               </tbody>
             </table>
+          </div>
+          <div style="font-size:.74rem;color:var(--text-muted);margin-top:8px">
+            Multi-day tournament stays (e.g. Maui, Bahamas, NCAA weekends) count the flight once on arrival (<code>At site</code> for Games 2–3); Total Miles includes round-trip return flights home and chained road swings.
           </div>
         </div>
 
@@ -2723,7 +2741,7 @@
               ${confNames.map((c) => `<option value="${esc(c)}" ${confFilter === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
             </select>
           </div>
-          <div style="font-size:.8rem;color:var(--text-muted)">One-way great-circle road &amp; neutral distance (use top season selector for any year)</div>
+          <div style="font-size:.8rem;color:var(--text-muted)">Round-trip trip-chained road &amp; neutral distance (multi-day MTE stays count the flight once; includes return flights home)</div>
         </div>
         <div class="table-wrap">
           <table class="data-table" id="travel-table">
@@ -2733,10 +2751,10 @@
                 <th data-tsort="team">Team</th>
                 <th data-tsort="conf">Conf</th>
                 <th data-tsort="w" class="num">W-L</th>
-                <th data-tsort="travel_miles" class="num">Total Miles</th>
+                <th data-tsort="travel_miles" class="num">Total Miles (RT)</th>
                 <th data-tsort="travel_trips" class="num">Trips</th>
-                <th data-tsort="travel_avg" class="num">Avg Trip</th>
-                <th data-tsort="longest_miles" class="num">Longest Trip</th>
+                <th data-tsort="travel_avg" class="num">Avg / Trip</th>
+                <th data-tsort="longest_miles" class="num">Farthest Site</th>
                 <th data-tsort="rank" class="num">Overall Rk</th>
               </tr>
             </thead>

@@ -17,6 +17,7 @@ Key principles:
 from __future__ import annotations
 
 import datetime
+import html as _html
 import json
 import math
 import re
@@ -138,16 +139,193 @@ def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float
 _LOC_CITY_STATE_RE = re.compile(r"\(([^,()]+),\s*([A-Z]{2})\)")
 _LOC_PLAIN_CITY_STATE_RE = re.compile(r"([A-Za-z .'-]+),\s*([A-Z]{2})\b")
 
+# Curated coordinates for MTE / international / major neutral-site arenas & cities
+# (also resolves older 2008-2025 SQL-archive venue strings that omit "(City, ST)")
+SPECIAL_VENUE_COORDS: list[tuple[str, tuple[float, float]]] = [
+    # Hawaii & Pacific
+    ("lahaina", (20.8800, -156.6825)),
+    ("maui", (20.8800, -156.6825)),
+    ("stan sheriff", (21.2943, -157.8185)),
+    ("simpli-fi arena", (21.2943, -157.8185)),
+    ("simplifi arena", (21.2943, -157.8185)),
+    ("honolulu", (21.3069, -157.8583)),
+    ("anchorage", (61.2181, -149.9003)),
+    ("sullivan arena", (61.2039, -149.8732)),
+    # Caribbean, Mexico & International MTEs
+    ("imperial arena", (25.0844, -77.3210)),
+    ("baha mar", (25.0725, -77.3970)),
+    ("nassau", (25.0443, -77.3504)),
+    ("bahamas", (25.0443, -77.3504)),
+    ("bimini", (25.7280, -79.2972)),
+    ("riviera maya", (20.8380, -86.8750)),
+    ("cancun", (21.1619, -86.8515)),
+    ("cabo", (22.8905, -109.9167)),
+    ("elridge blake", (18.3419, -64.9307)),
+    ("uvi sports", (18.3419, -64.9307)),
+    ("charlotte amalie", (18.3419, -64.9307)),
+    ("saint thomas", (18.3419, -64.9307)),
+    ("st. thomas", (18.3419, -64.9307)),
+    ("virgin islands", (18.3419, -64.9307)),
+    ("john gray gymnasium", (19.2869, -81.3674)),
+    ("george town", (19.2869, -81.3674)),
+    ("cayman", (19.2869, -81.3674)),
+    ("guillermo angulo", (18.3808, -65.9574)),
+    ("carolina, puerto rico", (18.3808, -65.9574)),
+    ("ruben rodriguez", (18.3986, -66.1557)),
+    ("bayamon", (18.3986, -66.1557)),
+    ("san juan", (18.4655, -66.1057)),
+    ("puerto rico", (18.4275, -66.0611)),
+    ("montego bay", (18.4762, -77.8939)),
+    ("jamaica", (18.4762, -77.8939)),
+    ("palazzo dello sport", (41.8256, 12.4666)),
+    ("rome, italy", (41.9028, 12.4964)),
+    ("scotiabank arena", (43.6435, -79.3791)),
+    ("toronto", (43.6532, -79.3832)),
+    ("vancouver", (49.2827, -123.1207)),
+    ("montreal", (45.5017, -73.5673)),
+    ("london", (51.5072, -0.1276)),
+    ("paris", (48.8566, 2.3522)),
+    ("belfast", (54.5973, -5.9301)),
+    ("dublin", (53.3498, -6.2603)),
+    # Major US Neutral-Site / NBA / Conference Tourney / NCAA Arenas
+    ("madison square garden", (40.7505, -73.9934)),
+    ("barclays center", (40.6826, -73.9754)),
+    ("prudential center", (40.7336, -74.1711)),
+    ("mgm grand", (36.1026, -115.1703)),
+    ("t-mobile arena", (36.1029, -115.1785)),
+    ("thomas & mack", (36.1050, -115.1445)),
+    ("orleans arena", (36.1024, -115.2020)),
+    ("michelob ultra", (36.0908, -115.1790)),
+    ("lee's family forum", (36.0209, -115.0837)),
+    ("dollar loan center", (36.0209, -115.0837)),
+    ("t-mobile center", (39.0975, -94.5802)),
+    ("sprint center", (39.0975, -94.5802)),
+    ("gainbridge fieldhouse", (39.7639, -86.1555)),
+    ("bankers life", (39.7639, -86.1555)),
+    ("lucas oil stadium", (39.7601, -86.1639)),
+    ("spectrum center", (35.2251, -80.8392)),
+    ("bridgestone arena", (36.1592, -86.7785)),
+    ("capital one arena", (38.8981, -77.0209)),
+    ("verizon center", (38.8981, -77.0209)),
+    ("carefirst arena", (38.8469, -76.9949)),
+    ("mohegan sun", (41.4916, -72.0915)),
+    ("acrisure arena", (33.7634, -116.3088)),
+    ("dickies arena", (32.7405, -97.3694)),
+    ("ocean center", (29.2274, -81.0085)),
+    ("wide world of sports", (28.3372, -81.5562)),
+    ("state farm field house", (28.3372, -81.5562)),
+    ("hp field house", (28.3372, -81.5562)),
+    ("lake buena vista", (28.3772, -81.5707)),
+    ("enterprise center", (38.6268, -90.2026)),
+    ("scottrade center", (38.6268, -90.2026)),
+    ("rocket arena", (41.4965, -81.6882)),
+    ("rocket mortgage", (41.4965, -81.6882)),
+    ("quicken loans", (41.4965, -81.6882)),
+    ("fiserv forum", (43.0451, -87.9174)),
+    ("bmo harris", (43.0436, -87.9172)),
+    ("state farm arena", (33.7573, -84.3963)),
+    ("philips arena", (33.7573, -84.3963)),
+    ("gateway center", (33.6432, -84.4586)),
+    ("college park, ga", (33.6534, -84.4494)),
+    ("td arena", (32.7834, -79.9369)),
+    ("htc center", (33.7945, -79.0138)),
+    ("pensacola bay center", (30.4150, -87.2098)),
+    ("idaho central arena", (43.6156, -116.2023)),
+    ("harrah's cherokee", (35.5975, -82.5553)),
+    ("boardwalk hall", (39.3550, -74.4383)),
+    ("propst arena", (34.7263, -86.5905)),
+    ("suncoast credit union", (26.5557, -81.8944)),
+    ("freedom hall", (36.3228, -82.3458)),
+    ("mcarthur center", (27.7145, -82.6873)),
+    ("st. petersburg, fl", (27.7676, -82.6403)),
+    ("united center", (41.8807, -87.6742)),
+    ("td garden", (42.3662, -71.0621)),
+    ("wells fargo center", (39.9012, -75.1720)),
+    ("xfinity mobile arena", (39.9012, -75.1720)),
+    ("palestra", (39.9513, -75.1886)),
+    ("american airlines center", (32.7905, -96.8103)),
+    ("toyota center", (29.7508, -95.3621)),
+    ("footprint center", (33.4457, -112.0712)),
+    ("phx arena", (33.4457, -112.0712)),
+    ("crypto.com arena", (34.0430, -118.2673)),
+    ("staples center", (34.0430, -118.2673)),
+    ("intuit dome", (33.9447, -118.3426)),
+    ("chase center", (37.7680, -122.3877)),
+    ("target center", (44.9795, -93.2761)),
+    ("ball arena", (39.7487, -105.0077)),
+    ("delta center", (40.7683, -111.9011)),
+    ("frost bank center", (29.4270, -98.4375)),
+    ("alamodome", (29.4170, -98.4789)),
+    ("smoothie king center", (29.9490, -90.0821)),
+    ("fedexforum", (35.1382, -90.0506)),
+    ("ppg paints arena", (40.4396, -79.9892)),
+    ("paycom center", (35.4634, -97.5151)),
+    ("moda center", (45.5316, -122.6668)),
+    ("golden 1 center", (38.5802, -121.4997)),
+    ("kaseya center", (25.7814, -80.1870)),
+    ("kia center", (28.5392, -81.3839)),
+    ("amway center", (28.5392, -81.3839)),
+    ("little caesars arena", (42.3411, -83.0553)),
+    ("climate pledge arena", (47.6221, -122.3540)),
+    ("colonial hall", (37.7840, -80.3082)),
+    ("sanford pentagon", (43.5882, -96.7478)),
+    ("liontree arena", (32.8858, -117.2414)),
+    ("dayton arena", (39.7354, -84.2000)),
+    ("brookshire grocery", (32.5159, -93.7026)),
+    ("new york, ny", (40.7128, -74.0060)),
+    ("st. louis, mo", (38.6270, -90.1994)),
+    ("washington, dc", (38.9072, -77.0369)),
+]
+
 
 def parse_city_state(location: str) -> tuple[str, str] | None:
     if not location:
         return None
-    m = _LOC_CITY_STATE_RE.search(location)
+    loc = _html.unescape(str(location))
+    m = _LOC_CITY_STATE_RE.search(loc)
     if m:
         return m.group(1).strip().lower(), m.group(2).strip().upper()
-    m = _LOC_PLAIN_CITY_STATE_RE.search(location)
+    m = _LOC_PLAIN_CITY_STATE_RE.search(loc)
     if m:
         return m.group(1).strip().lower(), m.group(2).strip().upper()
+    return None
+
+
+def resolve_venue_coords(location: str, city_coords: dict) -> tuple[float, float] | None:
+    """Resolve (lat, lon) for any domestic or international neutral/road venue string."""
+    if not location:
+        return None
+    loc_clean = _html.unescape(str(location)).strip()
+    ll = loc_clean.lower()
+
+    # 1. Exact/substring match on curated MTE, international, and major neutral-site venues
+    for kw, coords in SPECIAL_VENUE_COORDS:
+        if kw in ll:
+            return coords
+
+    # 2. US (City, ST) lookup with punctuation normalization (St./Saint, Ft./Fort, Mt./Mount)
+    cs = parse_city_state(loc_clean)
+    if cs:
+        city, st = cs
+        candidates = [city]
+        if city.startswith("st. "):
+            candidates.extend(["saint " + city[4:], "st " + city[4:]])
+        elif city.startswith("st "):
+            candidates.extend(["saint " + city[3:], "st. " + city[3:]])
+        elif city.startswith("saint "):
+            candidates.extend(["st. " + city[6:], "st " + city[6:]])
+        if city.startswith("ft. "):
+            candidates.append("fort " + city[4:])
+        elif city.startswith("fort "):
+            candidates.append("ft. " + city[5:])
+        if city.startswith("mt. "):
+            candidates.append("mount " + city[4:])
+        if city == "new york":
+            candidates.append("new york city")
+        for c in candidates:
+            cc = city_coords.get(f"{c}|{st}")
+            if cc:
+                return float(cc[0]), float(cc[1])
     return None
 
 
@@ -171,6 +349,25 @@ def _school_lat_lon(sm: dict | None, league: str = "men") -> tuple[float, float]
     return float(lat), float(lon)
 
 
+def _game_venue_coords(
+    team_id: int,
+    opp_id: int,
+    is_home: bool,
+    is_neutral: bool,
+    location: str,
+    school_meta: dict,
+    city_coords: dict,
+    league: str = "men",
+) -> tuple[float, float] | None:
+    if is_home and not is_neutral:
+        return _school_lat_lon(school_meta.get(str(team_id)), league=league)
+    if not is_neutral:
+        c2 = _school_lat_lon(school_meta.get(str(opp_id)), league=league)
+        if c2:
+            return c2
+    return resolve_venue_coords(location, city_coords)
+
+
 def game_travel_miles(
     team_id: int,
     opp_id: int,
@@ -181,31 +378,182 @@ def game_travel_miles(
     city_coords: dict,
     league: str = "men",
 ) -> float:
-    """One-way great-circle travel miles for `team_id` in a game (0 for home games)."""
+    """One-way great-circle distance from campus to game venue (0 for home games)."""
     if is_home and not is_neutral:
         return 0.0
     c1 = _school_lat_lon(school_meta.get(str(team_id)), league=league)
     if not c1:
         return 0.0
-    lat1, lon1 = c1
-
-    lat2 = lon2 = None
-    if not is_neutral:
-        # True road game -> host team's campus/arena coordinates (league-specific if set)
-        c2 = _school_lat_lon(school_meta.get(str(opp_id)), league=league)
-        if c2:
-            lat2, lon2 = c2
-    if lat2 is None:
-        # Neutral site (or fallback) -> parse (City, ST) from location string
-        cs = parse_city_state(location)
-        if cs:
-            cc = city_coords.get(f"{cs[0]}|{cs[1]}")
-            if cc:
-                lat2, lon2 = float(cc[0]), float(cc[1])
-    if lat2 is None:
+    c2 = _game_venue_coords(team_id, opp_id, is_home, is_neutral, location, school_meta, city_coords, league=league)
+    if not c2:
         return 0.0
-    dist = haversine_miles(lat1, lon1, lat2, lon2)
+    dist = haversine_miles(c1[0], c1[1], c2[0], c2[1])
     return round(dist, 1) if dist >= 5.0 else 0.0
+
+
+def apply_trip_chained_travel(
+    teams: list[dict],
+    games: list[dict],
+    school_meta: dict,
+    city_coords: dict,
+    league: str = "men",
+) -> None:
+    """
+    Compute realistic trip-chained round-trip travel itinerary for every D1 team in a season:
+      - Multi-day neutral tournament stays (e.g. Maui Invitational, Bahamas, NCAA weekends, <=4 days apart
+        within 15 mi of previous venue) count the flight ONCE on arrival (`tleg='trip'`), and `0 mi`
+        (`tleg='stay'`) for subsequent games at the same site, while preserving `from_home` distance!
+      - Multi-stop road swings (<=4 days apart between two road venues with no home game in between)
+        chain leg-to-leg (`tleg='swing'`) instead of flying back to campus in between.
+      - Season `travel_miles` = total round-trip air/road miles flown (outbound + chained legs + return home).
+      - Also stores `travel_oneway` (unique outbound/chained miles) and `travel_trips` (distinct trips).
+    """
+    if not teams or not games:
+        return
+
+    d1_ids = {int(t["team_id"]) for t in teams}
+    team_games: dict[int, list[tuple[str, str, int, dict, bool]]] = defaultdict(list)
+
+    for idx, g in enumerate(games):
+        hid, aid = int(g.get("home_id") or 0), int(g.get("away_id") or 0)
+        dt = str(g.get("date") or "")
+        gid = str(g.get("id") or idx)
+        if hid in d1_ids:
+            team_games[hid].append((dt, gid, idx, g, True))
+        if aid in d1_ids:
+            team_games[aid].append((dt, gid, idx, g, False))
+
+    def _parse_date(s: str) -> datetime.date | None:
+        try:
+            return datetime.date.fromisoformat(s[:10])
+        except Exception:
+            return None
+
+    stats_by_tid: dict[int, dict] = {}
+    for tid in d1_ids:
+        home_xy = _school_lat_lon(school_meta.get(str(tid)), league=league)
+        entries = sorted(team_games.get(tid) or [], key=lambda x: (x[0], x[1]))
+
+        cur_xy = home_xy
+        cur_date: datetime.date | None = None
+        on_road = False
+        rt_miles = 0.0
+        oneway_miles = 0.0
+        trips = 0
+        longest: dict | None = None
+
+        for dt_str, _gid, _idx, g, is_home in entries:
+            is_neut = bool(g.get("neut"))
+            loc = g.get("loc") or ""
+            opp_id = int(g.get("away_id") or 0) if is_home else int(g.get("home_id") or 0)
+            opp_name = g.get("away", "") if is_home else g.get("home", "")
+            g_date = _parse_date(dt_str)
+
+            mi_key = "h_mi" if is_home else "a_mi"
+            home_key = "h_home_mi" if is_home else "a_home_mi"
+            leg_key = "h_tleg" if is_home else "a_tleg"
+
+            if not home_xy:
+                g[mi_key] = 0.0
+                g[home_key] = 0.0
+                g[leg_key] = "home" if (is_home and not is_neut) else ""
+                continue
+
+            if is_home and not is_neut:
+                if on_road and cur_xy:
+                    ret = haversine_miles(cur_xy[0], cur_xy[1], home_xy[0], home_xy[1])
+                    if ret >= 5.0:
+                        rt_miles += ret
+                g[mi_key] = 0.0
+                g[home_key] = 0.0
+                g[leg_key] = "home"
+                cur_xy = home_xy
+                cur_date = g_date
+                on_road = False
+                continue
+
+            game_xy = _game_venue_coords(tid, opp_id, is_home, is_neut, loc, school_meta, city_coords, league=league)
+            if not game_xy:
+                g[mi_key] = 0.0
+                g[home_key] = 0.0
+                g[leg_key] = ""
+                continue
+
+            dist_home_raw = haversine_miles(home_xy[0], home_xy[1], game_xy[0], game_xy[1])
+            dist_home = round(dist_home_raw, 1) if dist_home_raw >= 5.0 else 0.0
+            g[home_key] = dist_home
+
+            if dist_home == 0.0:
+                # Local neutral site (< 5 mi from campus)
+                if on_road and cur_xy:
+                    ret = haversine_miles(cur_xy[0], cur_xy[1], home_xy[0], home_xy[1])
+                    if ret >= 5.0:
+                        rt_miles += ret
+                g[mi_key] = 0.0
+                g[leg_key] = "local"
+                cur_xy = home_xy
+                cur_date = g_date
+                on_road = False
+                continue
+
+            gap_days = (g_date - cur_date).days if (g_date and cur_date) else 99
+            staying_on_road = on_road and (0 <= gap_days <= 4) and (cur_xy is not None)
+
+            if staying_on_road:
+                hop = haversine_miles(cur_xy[0], cur_xy[1], game_xy[0], game_xy[1])
+                if hop < 15.0:
+                    leg_mi = 0.0
+                    leg_tag = "stay"
+                else:
+                    leg_mi = round(hop, 1)
+                    leg_tag = "swing"
+                    rt_miles += leg_mi
+                    oneway_miles += leg_mi
+            else:
+                # Return home from previous trip before departing on new trip
+                if on_road and cur_xy:
+                    ret = haversine_miles(cur_xy[0], cur_xy[1], home_xy[0], home_xy[1])
+                    if ret >= 5.0:
+                        rt_miles += ret
+                leg_mi = dist_home
+                leg_tag = "trip"
+                trips += 1
+                rt_miles += leg_mi
+                oneway_miles += leg_mi
+
+            g[mi_key] = leg_mi
+            g[leg_key] = leg_tag
+            if longest is None or dist_home > longest["miles"]:
+                longest = {"miles": dist_home, "opp": opp_name, "loc": _html.unescape(loc), "date": dt_str}
+
+            cur_xy = game_xy
+            cur_date = g_date
+            on_road = True
+
+        # Return flight home after final road/neutral game of the season
+        if on_road and cur_xy and home_xy:
+            ret = haversine_miles(cur_xy[0], cur_xy[1], home_xy[0], home_xy[1])
+            if ret >= 5.0:
+                rt_miles += ret
+
+        tm = round(rt_miles, 1)
+        ow = round(oneway_miles, 1)
+        stats_by_tid[tid] = {
+            "travel_miles": tm,
+            "travel_oneway": ow,
+            "travel_trips": trips,
+            "travel_avg": round(tm / trips, 1) if trips > 0 else 0.0,
+            "longest_trip": longest,
+        }
+
+    for t in teams:
+        tid = int(t["team_id"])
+        st = stats_by_tid.get(tid) or {"travel_miles": 0.0, "travel_oneway": 0.0, "travel_trips": 0, "travel_avg": 0.0, "longest_trip": None}
+        t.update(st)
+
+    ranked_t = sorted(teams, key=lambda x: (-(x.get("travel_miles") or 0.0), x["team"]))
+    for idx, t in enumerate(ranked_t, 1):
+        t["travel_rank"] = idx
 
 
 def classify_quadrant(opp_rank: int | None, is_home: bool, is_neutral: bool) -> int:
@@ -1201,7 +1549,7 @@ def compute_season(
     _assign_rank(team_list, "sos", "sos_rank", reverse=True)
     _assign_rank(team_list, "pace", "pace_rank", reverse=True)
     _assign_rank(team_list, "luck", "luck_rank", reverse=True)
-    _assign_rank(team_list, "travel_miles", "travel_rank", reverse=True)
+    apply_trip_chained_travel(team_list, game_out_list, school_meta, city_coords, league=cfg.league)
     _assign_rank(team_list, "lock_rate", "locks_rank", reverse=True)
 
     team_by_id = {t["team_id"]: t for t in team_list}
@@ -1407,6 +1755,7 @@ def compute_season(
         "league": cfg.league,
         "season": season,
         "algo_version": "v3_logit_ridge_cume_wp",
+        "travel_model": "v2_chained",
         "source": "espn_json_api",
         "updated_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
         "hca_logit": round(hca_logit, 4),
