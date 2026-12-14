@@ -75,6 +75,21 @@
     const n = ((state.manifest && state.manifest.seasons) || []).length || 1;
     return n === 1 ? "Current Season" : `All ${n} Seasons`;
   }
+  function normalizeMascotFamily(raw) {
+    let s = String(raw || "").trim();
+    if (!s) return "";
+    // Group "Lady Tigers" -> "Tigers", "Lady Bulldogs" -> "Bulldogs", etc. while keeping display mascot intact
+    if (/^lady\s+/i.test(s) && s.length > 5) {
+      const stripped = s.replace(/^lady\s+/i, "").trim();
+      if (stripped.toLowerCase() !== "griz" && stripped.toLowerCase() !== "vols") s = stripped;
+    }
+    return s;
+  }
+  function mascotLink(mascotRaw, label) {
+    const fam = normalizeMascotFamily(mascotRaw);
+    if (!fam) return esc(label || mascotRaw || "");
+    return `<a href="#mascot/${encodeURIComponent(fam)}" title="View all ${esc(fam)} rankings &amp; matchup history">${esc(label || mascotRaw)}</a>`;
+  }
 
   function destroyCharts() {
     while (state.charts.length) {
@@ -714,7 +729,7 @@
       coachName ? `<div class="meta-item"><span class="meta-lbl">Head Coach</span>${coachLink(coachName)}</div>` : "",
       enrollVal ? `<div class="meta-item"><span class="meta-lbl">Undergrad Enrollment</span><strong>${esc(enrollVal)}</strong></div>` : "",
       meta.endowment ? `<div class="meta-item"><span class="meta-lbl">Endowment</span><strong>${esc(meta.endowment)}</strong></div>` : "",
-      meta.nil_budget ? `<div class="meta-item"><span class="meta-lbl">Est. MBB NIL Budget</span><strong>${esc(meta.nil_budget)}</strong></div>` : "",
+      meta.nil_budget ? `<div class="meta-item"><span class="meta-lbl">${IS_WOMEN ? "Est. WBB NIL Budget" : "Est. MBB NIL Budget"}</span><strong>${esc(meta.nil_budget)}</strong></div>` : "",
       nilHtml ? `<div class="meta-item"><span class="meta-lbl">NIL Collective</span>${nilHtml}</div>` : "",
       meta.uniform ? `<div class="meta-item"><span class="meta-lbl">Apparel Deal</span><a href="#apparel/${encodeURIComponent(meta.uniform)}"><strong>${esc(meta.uniform)}</strong></a></div>` : "",
       meta.twitter ? `<div class="meta-item"><span class="meta-lbl">X / Twitter</span><a href="https://x.com/${encodeURIComponent(meta.twitter)}" target="_blank" rel="noopener"><strong>@${esc(meta.twitter)}</strong></a></div>` : "",
@@ -730,7 +745,7 @@
         <div style="display:flex;align-items:center;gap:16px">
           ${team.logo ? `<img class="team-logo-lg" src="${esc(team.logo)}" alt="">` : ""}
           <div>
-            <h1 style="margin:0;font-size:1.75rem">${esc(team.team)}${meta.mascot ? ` <span style="font-weight:500;font-size:1.15rem;color:var(--text-muted)">${esc(meta.mascot)}</span>` : ""} <span style="color:var(--accent)">#${team.rank}</span></h1>
+            <h1 style="margin:0;font-size:1.75rem">${esc(team.team)}${meta.mascot ? ` <span style="font-weight:500;font-size:1.15rem;color:var(--text-muted)">${mascotLink(meta.mascot)}</span>` : ""} <span style="color:var(--accent)">#${team.rank}</span></h1>
             <div style="color:var(--text-muted);margin-top:3px">
               ${confLink(team.conf, season)} · Overall <strong>${team.w}-${team.l}</strong>${hasProj ? ` <span style="color:var(--accent)">(Proj ${Math.round(team.proj_w)}-${Math.round(team.proj_l)})</span>` : ""} · Conf <strong>${team.cw}-${team.cl}</strong>${hasProj ? ` <span style="color:var(--accent)">(Proj ${Math.round(team.proj_cw)}-${Math.round(team.proj_cl)})</span>` : ""} · Group ${esc(team.group)}
             </div>
@@ -1748,6 +1763,7 @@
       ["simulator", "Matchup Simulator"],
       ["wpcalc", "Win Prob Calculator"],
       ["h2h", "Head-to-Head History (" + getSeasonSpan() + ")"],
+      ["mascots", "Mascot Rankings"],
       ["confmatrix", "Conf vs. Conf Matrix"],
       ["apparel", "Apparel Wars"],
       ["venues", "Venues & NBA Arenas"],
@@ -2013,6 +2029,8 @@
           </table></div>
         </div>
       `;
+    } else if (state.toolTab === "mascots") {
+      await renderMascotsContent(panel, season, data);
     } else if (state.toolTab === "apparel") {
       await renderApparelContent(panel, season, data, "");
     } else if (state.toolTab === "venues") {
@@ -2170,6 +2188,473 @@
         <p>Follow on X/Twitter: <a href="https://x.com/SevenOvertimes" target="_blank" rel="noopener">@SevenOvertimes</a> &middot; Email: <a href="mailto:sevenovertimes@gmail.com">sevenovertimes@gmail.com</a></p>
       </div>
     `;
+  }
+
+  // ==================== MASCOT RANKINGS & MATCHUP HISTORY ====================
+
+  function buildMascotGroups(teams, allMeta) {
+    const groups = new Map(); // famLower -> { family, teams: [] }
+    const tidToFamily = new Map();
+    const tidToDisplay = new Map();
+    const nameToFamily = new Map();
+
+    for (const [tidStr, meta] of Object.entries(allMeta || {})) {
+      const disp = (meta && meta.mascot ? String(meta.mascot) : "").trim();
+      const fam = normalizeMascotFamily(disp);
+      if (fam) {
+        tidToFamily.set(String(tidStr), fam);
+        tidToDisplay.set(String(tidStr), disp);
+        if (meta.school) nameToFamily.set(String(meta.school).toLowerCase(), fam);
+      }
+    }
+
+    for (const t of teams || []) {
+      const tidStr = String(t.team_id);
+      const fam = tidToFamily.get(tidStr) || nameToFamily.get(t.team.toLowerCase()) || "";
+      const disp = tidToDisplay.get(tidStr) || fam;
+      if (!fam) continue;
+      nameToFamily.set(t.team.toLowerCase(), fam);
+      const key = fam.toLowerCase();
+      if (!groups.has(key)) groups.set(key, { family: fam, teams: [] });
+      groups.get(key).teams.push({ ...t, displayMascot: disp, mascotFamily: fam });
+    }
+
+    const summary = [...groups.values()].map((g) => {
+      const sorted = g.teams.slice().sort((a, b) => a.rank - b.rank);
+      const w = sorted.reduce((s, x) => s + (x.w || 0), 0);
+      const l = sorted.reduce((s, x) => s + (x.l || 0), 0);
+      const avgRat = sorted.reduce((s, x) => s + (x.rating || 0.5), 0) / sorted.length;
+      const top3 = sorted.slice(0, Math.min(3, sorted.length));
+      const top3Rat = top3.reduce((s, x) => s + (x.rating || 0.5), 0) / top3.length;
+      const top25 = sorted.filter((x) => x.rank <= 25).length;
+      return {
+        family: g.family,
+        teams: sorted,
+        count: sorted.length,
+        best: sorted[0],
+        w,
+        l,
+        winPct: w + l > 0 ? w / (w + l) : 0,
+        avgRat,
+        top3Rat,
+        top25,
+      };
+    });
+
+    return { groups, summary, tidToFamily, tidToDisplay, nameToFamily };
+  }
+
+  async function scanMascotMatchups(famA, famB, tidToFamily, nameToFamily) {
+    const aLow = famA.toLowerCase();
+    const bLow = famB.toLowerCase();
+    const sameMascot = aLow === bLow;
+    const getFam = (tid, name) => {
+      const f = tidToFamily.get(String(tid)) || nameToFamily.get(String(name || "").toLowerCase()) || "";
+      return f.toLowerCase();
+    };
+    const matches = [];
+    for (const s of state.manifest.seasons) {
+      const sd = await getSeason(s);
+      for (const g of sd.games || []) {
+        const hf = getFam(g.home_id, g.home);
+        const af = getFam(g.away_id, g.away);
+        if (!hf || !af) continue;
+        if (sameMascot) {
+          if (hf === aLow && af === aLow) matches.push({ ...g, season: s, aIsHome: true });
+        } else {
+          if (hf === aLow && af === bLow) matches.push({ ...g, season: s, aIsHome: true });
+          else if (hf === bLow && af === aLow) matches.push({ ...g, season: s, aIsHome: false });
+        }
+      }
+    }
+    matches.sort((x, y) => y.date.localeCompare(x.date) || y.season - x.season);
+    return matches;
+  }
+
+  function renderMascotBattleHtml(famA, famB, matches) {
+    const sameMascot = famA.toLowerCase() === famB.toLowerCase();
+    if (!matches.length) {
+      return `<div class="empty-state">No matchups found between ${esc(famA)} and ${esc(famB)} across tracked seasons (${getSeasonSpan()}).</div>`;
+    }
+
+    if (sameMascot) {
+      const rec = new Map();
+      const bump = (tid, name, won, wp) => {
+        const key = String(tid || name);
+        if (!rec.has(key)) rec.set(key, { tid, name, w: 0, l: 0, wpSum: 0, wpCnt: 0 });
+        const r = rec.get(key);
+        if (won) r.w++; else r.l++;
+        if (wp != null) { r.wpSum += wp; r.wpCnt++; }
+      };
+      for (const g of matches) {
+        const hw = g.hs > g.as;
+        bump(g.home_id, g.home, hw, g.h_wp);
+        bump(g.away_id, g.away, !hw, g.a_wp);
+      }
+      const standings = [...rec.values()].sort((x, y) => {
+        const px = x.w + x.l > 0 ? x.w / (x.w + x.l) : 0;
+        const py = y.w + y.l > 0 ? y.w / (y.w + y.l) : 0;
+        return y.w - x.w || py - px || x.name.localeCompare(y.name);
+      });
+      const leader = standings[0];
+      return `
+        <div class="kpi-grid" style="margin-bottom:14px">
+          <div class="card kpi-card"><div class="kpi-label">All-Time ${esc(famA)} vs. ${esc(famA)}</div><div class="kpi-value">${matches.length.toLocaleString()}</div><div class="kpi-sub">Games tracked (${getSeasonSpan()})</div></div>
+          ${leader ? `<div class="card kpi-card"><div class="kpi-label">Most Intra-Mascot Wins</div><div class="kpi-value">${esc(leader.name)}</div><div class="kpi-sub">${leader.w}–${leader.l} (${((leader.w / Math.max(1, leader.w + leader.l)) * 100).toFixed(1)}%) vs. fellow ${esc(famA)}</div></div>` : ""}
+          <div class="card kpi-card"><div class="kpi-label">Programs Involved</div><div class="kpi-value">${standings.length}</div><div class="kpi-sub">Distinct ${esc(famA)} teams</div></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px">
+          <div>
+            <h4 style="margin:0 0 8px">Who Owns the ${esc(famA)}? (${getSeasonSpan()})</h4>
+            <div class="table-wrap" style="max-height:420px;overflow:auto">
+              <table class="data-table">
+                <thead><tr><th>#</th><th>Team</th><th class="num">W-L</th><th class="num">Win %</th><th class="num">Avg Cume WP</th></tr></thead>
+                <tbody>
+                  ${standings.map((r, i) => `<tr>
+                    <td class="rank-num">${i + 1}</td>
+                    <td>${teamLink(r.name, r.tid, state.currentSeason)}</td>
+                    <td class="num"><strong>${r.w}-${r.l}</strong></td>
+                    <td class="num">${((r.w / Math.max(1, r.w + r.l)) * 100).toFixed(1)}%</td>
+                    <td class="num">${r.wpCnt ? fmtPct(r.wpSum / r.wpCnt, 1) : "—"}</td>
+                  </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h4 style="margin:0 0 8px">All ${esc(famA)} vs. ${esc(famA)} Games (${matches.length})</h4>
+            <div class="table-wrap" style="max-height:420px;overflow:auto">
+              <table class="data-table">
+                <thead><tr><th>Date</th><th>Matchup</th><th>Score</th><th class="num">Winner WP</th></tr></thead>
+                <tbody>
+                  ${matches.slice(0, 200).map((g) => {
+                    const hw = g.hs > g.as;
+                    const wwp = hw ? g.h_wp : g.a_wp;
+                    const scoreHtml = `<strong>${g.as}–${g.hs}</strong>${g.ot ? ` (${g.ot}OT)` : ""}`;
+                    return `<tr>
+                      <td>${fmtDateShort(g.date)}</td>
+                      <td>${esc(g.away)} ${g.neut ? "vs." : "@"} ${esc(g.home)}</td>
+                      <td>${g.chart ? `<a href="#game/${g.id}">${scoreHtml}</a>` : scoreHtml}</td>
+                      <td class="num">${wwp != null ? fmtPct(wwp, 1) : "—"}</td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    let aW = 0, bW = 0, aWpSum = 0, wpCnt = 0;
+    for (const g of matches) {
+      const hw = g.hs > g.as;
+      const aWon = g.aIsHome ? hw : !hw;
+      if (aWon) aW++; else bW++;
+      const awp = g.aIsHome ? g.h_wp : g.a_wp;
+      if (awp != null) { aWpSum += awp; wpCnt++; }
+    }
+    return `
+      <div class="kpi-grid" style="margin-bottom:14px">
+        <div class="card kpi-card"><div class="kpi-label">All-Time Series (${getSeasonSpan()})</div><div class="kpi-value">${esc(famA)} ${aW}–${bW} ${esc(famB)}</div><div class="kpi-sub">${esc(famA)} Win Rate: ${((aW / Math.max(1, aW + bW)) * 100).toFixed(1)}%</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Total Meetings</div><div class="kpi-value">${matches.length.toLocaleString()}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">${esc(famA)} Avg Cume WP</div><div class="kpi-value">${wpCnt ? fmtPct(aWpSum / wpCnt, 1) : "—"}</div></div>
+      </div>
+      <div class="table-wrap" style="max-height:420px;overflow:auto">
+        <table class="data-table">
+          <thead><tr><th>Date</th><th>Season</th><th>Matchup</th><th>Score</th><th class="num">${esc(famA)} Cume WP</th></tr></thead>
+          <tbody>
+            ${matches.slice(0, 200).map((g) => {
+              const awp = g.aIsHome ? g.h_wp : g.a_wp;
+              const hw = g.hs > g.as;
+              const aWon = g.aIsHome ? hw : !hw;
+              const scoreHtml = `<strong>${g.as}–${g.hs}</strong>${g.ot ? ` (${g.ot}OT)` : ""}`;
+              return `<tr>
+                <td>${fmtDateShort(g.date)}</td>
+                <td>${g.season}</td>
+                <td>${esc(g.away)} ${g.neut ? "vs." : "@"} ${esc(g.home)}</td>
+                <td><span class="badge ${aWon ? "badge-pos" : "badge-neg"}">${aWon ? esc(famA) : esc(famB)}</span> ${g.chart ? `<a href="#game/${g.id}">${scoreHtml}</a>` : scoreHtml}</td>
+                <td class="num">${awp != null ? fmtPct(awp, 1) : "—"}</td>
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  async function renderMascotsContent(container, season, data) {
+    const allMeta = await getSchoolMeta();
+    const { summary, tidToFamily, nameToFamily } = buildMascotGroups(data.teams || [], allMeta);
+    const popular = summary.filter((m) => m.count >= 4).sort((a, b) => b.count - a.count || b.avgRat - a.avgRat);
+    const allNames = summary.map((m) => m.family).sort((a, b) => a.localeCompare(b));
+
+    let filterMode = "multi";
+    let query = "";
+    let sortKey = "count";
+    let sortDir = "desc";
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:18px">
+        <div class="toolbar" style="margin-bottom:10px">
+          <h3 class="section-title" style="margin:0">Mascot Power Rankings (${season - 1}-${String(season).slice(-2)} ${IS_WOMEN ? "Women's" : "Men's"})</h3>
+          <div class="toolbar-group">
+            <input id="mascot-search" class="input" type="search" placeholder="Search mascot or team (e.g. Tigers, Bulldogs)..." />
+            <button class="pill-btn active" data-mmode="multi" type="button">Shared Mascots (2+)</button>
+            <button class="pill-btn" data-mmode="big" type="button">Big Families (4+)</button>
+            <button class="pill-btn" data-mmode="all" type="button">All Mascots (${summary.length})</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">
+          ${popular.slice(0, 14).map((m) => `<a class="pill-btn" href="#mascot/${encodeURIComponent(m.family)}" style="text-decoration:none">${esc(m.family)} (${m.count})</a>`).join("")}
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="mascots-table">
+            <thead>
+              <tr>
+                <th data-msort="family">Mascot</th>
+                <th data-msort="count" class="num">Teams</th>
+                <th>Top Team</th>
+                <th data-msort="avgRat" class="num">Avg Rating</th>
+                <th data-msort="top3Rat" class="num">Top-3 Avg</th>
+                <th data-msort="winPct" class="num">Combined W-L</th>
+                <th data-msort="top25" class="num">Top 25</th>
+              </tr>
+            </thead>
+            <tbody id="mascots-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="section-title">Mascot vs. Mascot Matchup History (${getSeasonSpan()})</h3>
+        <div class="sim-grid">
+          <div>
+            <label class="kpi-label">Mascot 1</label>
+            <select id="mb-a" class="select" style="width:100%;margin-top:4px">
+              ${allNames.map((n) => `<option value="${esc(n)}" ${n === "Tigers" ? "selected" : ""}>${esc(n)}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label class="kpi-label">Mascot 2 (pick same mascot for intra-mascot battles!)</label>
+            <select id="mb-b" class="select" style="width:100%;margin-top:4px">
+              ${allNames.map((n) => `<option value="${esc(n)}" ${n === "Bulldogs" ? "selected" : ""}>${esc(n)}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <button id="mb-go" class="btn" style="width:100%;justify-content:center">Search ${getSeasonCountText()}</button>
+          </div>
+        </div>
+        <div id="mb-out" style="margin-top:16px"></div>
+      </div>
+    `;
+
+    function drawMascots() {
+      const q = query.trim().toLowerCase();
+      let list = summary.filter((m) => {
+        if (filterMode === "multi" && m.count < 2) return false;
+        if (filterMode === "big" && m.count < 4) return false;
+        if (q) {
+          const hitFam = m.family.toLowerCase().includes(q);
+          const hitTeam = m.teams.some((t) => t.team.toLowerCase().includes(q) || (t.displayMascot || "").toLowerCase().includes(q));
+          if (!hitFam && !hitTeam) return false;
+        }
+        return true;
+      });
+      list.sort((a, b) => {
+        let va = a[sortKey], vb = b[sortKey];
+        if (typeof va === "string") return sortDir === "asc" ? va.localeCompare(vb) : vb.localeCompare(va);
+        const d = (va || 0) - (vb || 0);
+        if (d !== 0) return sortDir === "asc" ? d : -d;
+        return b.avgRat - a.avgRat;
+      });
+
+      container.querySelectorAll("#mascots-table thead th[data-msort]").forEach((th) => {
+        th.classList.remove("sort-asc", "sort-desc");
+        if (th.dataset.msort === sortKey) th.classList.add(sortDir === "asc" ? "sort-asc" : "sort-desc");
+      });
+
+      $("#mascots-tbody", container).innerHTML = list.map((m) => `<tr>
+        <td><strong>${mascotLink(m.family)}</strong></td>
+        <td class="num"><strong>${m.count}</strong></td>
+        <td>${teamLink(m.best.team, m.best.team_id, season, m.best.logo)} <span class="sub-rank">#${m.best.rank}</span></td>
+        <td class="num"><strong>${fmtDec(m.avgRat, 4)}</strong></td>
+        <td class="num">${fmtDec(m.top3Rat, 4)}</td>
+        <td class="num">${m.w}-${m.l} <span class="sub-rank">(${(m.winPct * 100).toFixed(1)}%)</span></td>
+        <td class="num">${m.top25 || "—"}</td>
+      </tr>`).join("") || `<tr><td colspan="7" class="empty-state">No mascots match your search.</td></tr>`;
+    }
+
+    container.querySelectorAll("[data-mmode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        filterMode = btn.dataset.mmode;
+        container.querySelectorAll("[data-mmode]").forEach((b) => b.classList.toggle("active", b.dataset.mmode === filterMode));
+        drawMascots();
+      });
+    });
+    $("#mascot-search", container).addEventListener("input", (e) => { query = e.target.value; drawMascots(); });
+    container.querySelectorAll("#mascots-table thead th[data-msort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const k = th.dataset.msort;
+        if (sortKey === k) sortDir = sortDir === "asc" ? "desc" : "asc";
+        else { sortKey = k; sortDir = k === "family" ? "asc" : "desc"; }
+        drawMascots();
+      });
+    });
+    drawMascots();
+
+    async function runMascotBattle() {
+      const a = $("#mb-a", container).value;
+      const b = $("#mb-b", container).value;
+      $("#mb-out", container).innerHTML = `<div class="loading">Scanning ${state.manifest.seasons.length} ${state.manifest.seasons.length === 1 ? "season" : "seasons"} for ${esc(a)} vs. ${esc(b)}...</div>`;
+      const matches = await scanMascotMatchups(a, b, tidToFamily, nameToFamily);
+      $("#mb-out", container).innerHTML = renderMascotBattleHtml(a, b, matches);
+    }
+    $("#mb-go", container).addEventListener("click", runMascotBattle);
+    runMascotBattle();
+  }
+
+  async function renderMascotDetail(mascotParam) {
+    setActiveNav("tools");
+    const season = state.currentSeason;
+    const [data, allMeta] = await Promise.all([getSeason(season), getSchoolMeta()]);
+    const target = normalizeMascotFamily(decodeURIComponent(mascotParam || ""));
+    const { groups, summary, tidToFamily, nameToFamily } = buildMascotGroups(data.teams || [], allMeta);
+    const grp = groups.get(target.toLowerCase());
+    const allNames = summary.map((m) => m.family).sort((a, b) => a.localeCompare(b));
+    const multiRanked = summary.filter((m) => m.count >= 2).sort((a, b) => b.avgRat - a.avgRat);
+    const powerRankIdx = multiRanked.findIndex((m) => m.family.toLowerCase() === target.toLowerCase());
+
+    const app = $("#app");
+    if (!grp) {
+      app.innerHTML = `<div class="card empty-state">Mascot "${esc(target)}" not found in Season ${season}. <a href="#tools" onclick="window._openTool('mascots')">Back to Mascot Rankings</a></div>`;
+      return;
+    }
+
+    const fam = grp.family;
+    const members = grp.teams.slice().sort((a, b) => a.rank - b.rank);
+    const best = members[0];
+    const totW = members.reduce((s, x) => s + (x.w || 0), 0);
+    const totL = members.reduce((s, x) => s + (x.l || 0), 0);
+    const avgRat = members.reduce((s, x) => s + (x.rating || 0.5), 0) / members.length;
+    const defaultOpp = fam.toLowerCase() === "bulldogs" ? "Tigers" : "Bulldogs";
+
+    app.innerHTML = `
+      <div class="toolbar" style="margin-bottom:12px">
+        <div><a href="#tools" onclick="window._openTool('mascots')">← Back to Mascot Rankings</a></div>
+        <div class="toolbar-group">
+          <label class="kpi-label" for="mascot-jump">Switch Mascot:</label>
+          <select id="mascot-jump" class="select">
+            ${allNames.map((n) => `<option value="${esc(n)}" ${n.toLowerCase() === fam.toLowerCase() ? "selected" : ""}>${esc(n)}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+
+      <div class="card hero-card">
+        <div>
+          <h1 style="margin:0;font-size:1.7rem">${esc(fam)} Rankings <span style="font-size:1rem;font-weight:600;color:var(--text-muted)">(${season - 1}-${String(season).slice(-2)} ${IS_WOMEN ? "Women's" : "Men's"})</span></h1>
+          <div style="color:var(--text-muted);margin-top:4px">${members.length} D1 ${members.length === 1 ? "program" : "programs"} · Combined Record <strong>${totW}-${totL}</strong> (${((totW / Math.max(1, totW + totL)) * 100).toFixed(1)}%)</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <a class="card kpi-card kpi-card-link" href="#team/${season}/${best.team_id}">
+          <div class="kpi-label">#1 ${esc(fam)}</div>
+          <div class="kpi-value">${esc(best.team)}</div>
+          <div class="kpi-sub">Overall #${best.rank} · Rating ${fmtDec(best.rating, 4)} (${best.w}-${best.l})</div>
+        </a>
+        <div class="card kpi-card">
+          <div class="kpi-label">D1 ${esc(fam)} Teams</div>
+          <div class="kpi-value">${members.length}</div>
+          <div class="kpi-sub">${members.filter((m) => m.rank <= 25).length} in Top 25 · ${members.filter((m) => m.rank <= 50).length} in Top 50</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Average Rating</div>
+          <div class="kpi-value">${fmtDec(avgRat, 4)}</div>
+          <div class="kpi-sub">${powerRankIdx >= 0 ? `#${powerRankIdx + 1} of ${multiRanked.length} shared mascots` : "Unique D1 mascot"}</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Combined Record</div>
+          <div class="kpi-value">${totW}-${totL}</div>
+          <div class="kpi-sub">${((totW / Math.max(1, totW + totL)) * 100).toFixed(1)}% Win Rate</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px">
+        <h3 class="section-title">All ${esc(fam)} Teams — ${season - 1}-${String(season).slice(-2)} Rankings</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Mascot Rk</th><th>Overall Rk</th><th>Team</th><th>Conf</th>
+                <th class="num">W-L</th><th class="num">Conf W-L</th>
+                <th class="num">Rating</th><th class="num">Avg Win Prob</th>
+                <th class="num">SOS Rk</th><th class="num">Luck</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${members.map((t, i) => `<tr>
+                <td class="rank-num">#${i + 1}</td>
+                <td class="rank-num">#${t.rank}</td>
+                <td>${teamLink(t.team, t.team_id, season, t.logo)}${t.displayMascot && t.displayMascot.toLowerCase() !== fam.toLowerCase() ? ` <span class="sub-rank">(${esc(t.displayMascot)})</span>` : ""}</td>
+                <td>${confLink(t.conf, season)}</td>
+                <td class="num"><strong>${t.w}-${t.l}</strong></td>
+                <td class="num">${t.cw}-${t.cl}</td>
+                <td class="num"><strong>${fmtDec(t.rating, 4)}</strong></td>
+                <td class="num">${fmtPct(t.avg_wp, 1)} <span class="sub-rank">#${t.avg_wp_rank || ""}</span></td>
+                <td class="num">#${t.sos_rank || "—"}</td>
+                <td class="num">${luckBadge(t.luck)}</td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      ${members.length >= 2 ? `
+        <div class="card" style="margin-bottom:18px">
+          <h3 class="section-title">Battle of the ${esc(fam)} — Intra-Mascot Matchup History (${getSeasonSpan()})</h3>
+          <div id="mascot-intra-out"><div class="loading">Scanning ${state.manifest.seasons.length} ${state.manifest.seasons.length === 1 ? "season" : "seasons"} for ${esc(fam)} vs. ${esc(fam)} games...</div></div>
+        </div>` : ""}
+
+      <div class="card">
+        <h3 class="section-title">${esc(fam)} vs. Other Mascots (${getSeasonSpan()})</h3>
+        <div class="sim-grid">
+          <div>
+            <label class="kpi-label">Opponent Mascot</label>
+            <select id="md-opp" class="select" style="width:100%;margin-top:4px">
+              ${allNames.filter((n) => n.toLowerCase() !== fam.toLowerCase()).map((n) => `<option value="${esc(n)}" ${n.toLowerCase() === defaultOpp.toLowerCase() ? "selected" : ""}>${esc(n)}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <button id="md-opp-go" class="btn" style="width:100%;justify-content:center">Load Series History</button>
+          </div>
+        </div>
+        <div id="mascot-vs-out" style="margin-top:16px"></div>
+      </div>
+    `;
+
+    $("#mascot-jump").addEventListener("change", (e) => {
+      location.hash = `#mascot/${encodeURIComponent(e.target.value)}`;
+    });
+
+    if (members.length >= 2) {
+      const intra = await scanMascotMatchups(fam, fam, tidToFamily, nameToFamily);
+      const intraEl = $("#mascot-intra-out");
+      if (intraEl) intraEl.innerHTML = renderMascotBattleHtml(fam, fam, intra);
+    }
+
+    async function loadVsMascot() {
+      const oppSel = $("#md-opp");
+      const outEl = $("#mascot-vs-out");
+      if (!oppSel || !outEl) return;
+      const opp = oppSel.value;
+      outEl.innerHTML = `<div class="loading">Scanning ${state.manifest.seasons.length} ${state.manifest.seasons.length === 1 ? "season" : "seasons"} for ${esc(fam)} vs. ${esc(opp)}...</div>`;
+      const vsMatches = await scanMascotMatchups(fam, opp, tidToFamily, nameToFamily);
+      if ($("#mascot-vs-out")) $("#mascot-vs-out").innerHTML = renderMascotBattleHtml(fam, opp, vsMatches);
+    }
+    $("#md-opp-go").addEventListener("click", loadVsMascot);
+    $("#md-opp").addEventListener("change", loadVsMascot);
+    loadVsMascot();
   }
 
   // ==================== COACHES, APPAREL WARS & VENUE HISTORY ====================
@@ -2929,6 +3414,7 @@
       else if (page === "coach") await renderCoach(parts.slice(1).join("/"));
       else if (page === "apparel") await renderApparelPage(parts.slice(1).join("/"));
       else if (page === "venue") await renderVenueDetail(parts.slice(1).join("/"));
+      else if (page === "mascot") await renderMascotDetail(parts.slice(1).join("/"));
       else if (page === "game") await renderGameChart(parts[1]);
       else if (page === "conferences") await renderConferences();
       else if (page === "conference") await renderConferenceDetail(parts[1], parts[2]);
@@ -2975,7 +3461,7 @@
           "rankings", "today", "yesterday", "conferences", "players",
           "stats", "tourney", "bracketology", "tools", "data", "blog", "about",
         ]);
-        const nextHash = sharedPages.has(page) ? `#${page}` : "#rankings";
+        const nextHash = page === "mascot" ? `#${raw}` : (sharedPages.has(page) ? `#${page}` : "#rankings");
         const baseHref = (el.getAttribute("href") || "./").split("#")[0];
         el.setAttribute("href", baseHref + nextHash);
       });

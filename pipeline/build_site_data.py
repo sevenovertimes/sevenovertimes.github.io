@@ -10,7 +10,7 @@ import html
 import json
 import re
 import shutil
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from pipeline.config import (
@@ -167,32 +167,11 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         if src.exists():
             shutil.copy2(src, client_model_dir / fname)
 
-    # Copy school metadata (overlaying live coaches from current season; keep women's coaches separate from men's)
-    if cur_obj and school_meta:
-        merged_meta = {}
-        for k, v in school_meta.items():
-            entry = dict(v)
-            if not cfg.use_men_archives:
-                entry["coach"] = ""
-            merged_meta[k] = entry
-        for t in cur_obj.get("teams") or []:
-            k = str(t["team_id"])
-            if t.get("coach"):
-                if k in merged_meta:
-                    merged_meta[k]["coach"] = t["coach"]
-                else:
-                    merged_meta[k] = {"school": t["team"], "coach": t["coach"]}
-        (site_data_dir / "school_metadata.json").write_text(
-            json.dumps(merged_meta, separators=(",", ":")), encoding="utf-8"
-        )
-    elif (DATA_DIR / "school_metadata.json").exists():
-        if cfg.use_men_archives:
-            shutil.copy2(DATA_DIR / "school_metadata.json", site_data_dir / "school_metadata.json")
-        else:
-            cleaned = {k: {**v, "coach": ""} for k, v in school_meta.items()}
-            (site_data_dir / "school_metadata.json").write_text(
-                json.dumps(cleaned, separators=(",", ":")), encoding="utf-8"
-            )
+    # Resolve league-specific school metadata (distinct Twitter handles, arenas/capacities, mascots, coaches, NIL)
+    merged_meta = _resolve_league_school_metadata(school_meta, cur_obj, cfg, current_season)
+    (site_data_dir / "school_metadata.json").write_text(
+        json.dumps(merged_meta, separators=(",", ":")), encoding="utf-8"
+    )
 
     tourney_src = DATA_DIR / "tourney_history.json"
     if cfg.use_men_archives and tourney_src.exists():
@@ -283,6 +262,94 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         f"({span_str}), current={current_season}"
     )
     return manifest
+
+
+def _modal_home_venues(season_obj: dict | None) -> dict[str, tuple[str, int]]:
+    """Return {team_id_str: (modal_venue_name, game_count)} from non-neutral home games."""
+    if not season_obj:
+        return {}
+    counts: dict[str, Counter] = defaultdict(Counter)
+    for g in season_obj.get("games") or []:
+        if g.get("neut"):
+            continue
+        vname, _ = normalize_venue_name(g.get("loc") or "")
+        if vname and len(vname) >= 3:
+            counts[str(g.get("home_id"))][vname] += 1
+    return {tid: c.most_common(1)[0] for tid, c in counts.items() if c}
+
+
+def _resolve_league_school_metadata(
+    school_meta: dict,
+    cur_obj: dict | None,
+    cfg: LeagueConfig,
+    current_season: int,
+) -> dict:
+    """
+    Build clean league-specific school_metadata.json from master data/school_metadata.json.
+    - Respects explicit `men` / `women` overrides for twitter, arena, capacity, mascot, coach, nil_budget, lat, lon.
+    - Never leaks Men's-specific Twitter handles, coaches, or MBB NIL budgets onto Women's pages.
+    - Auto-detects differing Women's home arenas from actual ESPN home games when not explicitly overridden.
+    """
+    lg = cfg.league
+    resolved: dict[str, dict] = {}
+
+    # For Women's auto-detection of differing home arenas, compare Women's vs Men's modal home venues
+    w_venues: dict[str, tuple[str, int]] = {}
+    m_venues: dict[str, tuple[str, int]] = {}
+    if lg == "women" and cur_obj:
+        w_venues = _modal_home_venues(cur_obj)
+        men_sf = DATA_DIR / "seasons" / f"{current_season}.json"
+        if men_sf.exists():
+            try:
+                m_venues = _modal_home_venues(json.loads(men_sf.read_text(encoding="utf-8")))
+            except Exception:
+                m_venues = {}
+
+    for k, raw in (school_meta or {}).items():
+        # Copy shared school attributes (excluding nested men/women sub-objects)
+        entry = {fk: fv for fk, fv in raw.items() if fk not in ("men", "women")}
+        lg_ov = raw.get(lg) if isinstance(raw.get(lg), dict) else {}
+
+        if lg == "men":
+            for fld in ("twitter", "arena", "capacity", "mascot", "coach", "nil_budget", "lat", "lon"):
+                if lg_ov.get(fld):
+                    entry[fld] = lg_ov[fld]
+            if entry.get("twitter") == "TBD":
+                entry["twitter"] = ""
+        else:
+            # Women's: strictly isolate league-specific Twitter, coach, and NIL budget
+            entry["coach"] = lg_ov.get("coach") or ""
+            entry["twitter"] = lg_ov.get("twitter") or ""
+            entry["nil_budget"] = lg_ov.get("nil_budget") or ""
+            if lg_ov.get("mascot"):
+                entry["mascot"] = lg_ov["mascot"]
+            if lg_ov.get("lat") is not None and lg_ov.get("lon") is not None:
+                entry["lat"] = lg_ov["lat"]
+                entry["lon"] = lg_ov["lon"]
+
+            # Arena & capacity: explicit women override first, else auto-detect differing home arena
+            if lg_ov.get("arena"):
+                entry["arena"] = lg_ov["arena"]
+                entry["capacity"] = lg_ov.get("capacity", "")
+            elif k in w_venues and k in m_venues:
+                wa, wc = w_venues[k]
+                ma, mc = m_venues[k]
+                if wc >= 3 and mc >= 3 and wa.lower() != ma.lower():
+                    entry["arena"] = wa
+                    entry["capacity"] = ""  # Do not display Men's arena capacity for a different Women's venue
+
+        resolved[k] = entry
+
+    # Overlay live current-season coaches from cur_obj
+    if cur_obj:
+        for t in cur_obj.get("teams") or []:
+            k = str(t["team_id"])
+            if k not in resolved:
+                resolved[k] = {"school": t["team"]}
+            if t.get("coach"):
+                resolved[k]["coach"] = t["coach"]
+
+    return resolved
 
 
 def _write_team_csv(season_obj: dict, path: Path):

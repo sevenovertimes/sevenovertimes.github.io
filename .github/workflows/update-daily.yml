@@ -11,7 +11,7 @@ on:
         required: false
         default: "daily"
       season:
-        description: "Season year or auto"
+        description: "Season year, comma-separated years (e.g. 2022,2023,2024,2025,2026), or auto"
         required: false
         default: "auto"
       league:
@@ -67,7 +67,11 @@ jobs:
           MODE="${{ github.event.inputs.mode || 'daily' }}"
           SEASON="${{ github.event.inputs.season || 'auto' }}"
           LEAGUE="${{ github.event.inputs.league || 'both' }}"
-          python -m pipeline.update --mode "$MODE" --season "$SEASON" --league "$LEAGUE" --workers 12
+          WORKERS=12
+          if [ "$MODE" = "backfill" ]; then
+            WORKERS=18
+          fi
+          python -m pipeline.update --mode "$MODE" --season "$SEASON" --league "$LEAGUE" --workers "$WORKERS"
           # Ensure both Men's and Women's static site bundles exist before Pages upload
           if [ "$LEAGUE" = "men" ]; then
             python -m pipeline.update --mode rebuild-site --season auto --league women --workers 12

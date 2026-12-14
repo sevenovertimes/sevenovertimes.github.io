@@ -160,6 +160,17 @@ def load_geo_lookups() -> tuple[dict, dict]:
     return school_meta, city_coords
 
 
+def _school_lat_lon(sm: dict | None, league: str = "men") -> tuple[float, float] | None:
+    if not sm:
+        return None
+    lg_ov = sm.get(league) if isinstance(sm.get(league), dict) else {}
+    lat = lg_ov.get("lat") if lg_ov.get("lat") is not None else sm.get("lat")
+    lon = lg_ov.get("lon") if lg_ov.get("lon") is not None else sm.get("lon")
+    if lat is None or lon is None:
+        return None
+    return float(lat), float(lon)
+
+
 def game_travel_miles(
     team_id: int,
     opp_id: int,
@@ -168,21 +179,22 @@ def game_travel_miles(
     location: str,
     school_meta: dict,
     city_coords: dict,
+    league: str = "men",
 ) -> float:
     """One-way great-circle travel miles for `team_id` in a game (0 for home games)."""
     if is_home and not is_neutral:
         return 0.0
-    sm = school_meta.get(str(team_id))
-    if not sm or sm.get("lat") is None or sm.get("lon") is None:
+    c1 = _school_lat_lon(school_meta.get(str(team_id)), league=league)
+    if not c1:
         return 0.0
-    lat1, lon1 = float(sm["lat"]), float(sm["lon"])
+    lat1, lon1 = c1
 
     lat2 = lon2 = None
     if not is_neutral:
-        # True road game -> host team's campus/arena coordinates
-        om = school_meta.get(str(opp_id))
-        if om and om.get("lat") is not None and om.get("lon") is not None:
-            lat2, lon2 = float(om["lat"]), float(om["lon"])
+        # True road game -> host team's campus/arena coordinates (league-specific if set)
+        c2 = _school_lat_lon(school_meta.get(str(opp_id)), league=league)
+        if c2:
+            lat2, lon2 = c2
     if lat2 is None:
         # Neutral site (or fallback) -> parse (City, ST) from location string
         cs = parse_city_state(location)
@@ -639,8 +651,8 @@ def compute_season(
             })
 
         # Travel distances
-        h_miles = game_travel_miles(hid, aid, True, is_neut, g.get("location", ""), school_meta, city_coords) if hid in d1_ids else 0.0
-        a_miles = game_travel_miles(aid, hid, False, is_neut, g.get("location", ""), school_meta, city_coords) if aid in d1_ids else 0.0
+        h_miles = game_travel_miles(hid, aid, True, is_neut, g.get("location", ""), school_meta, city_coords, league=cfg.league) if hid in d1_ids else 0.0
+        a_miles = game_travel_miles(aid, hid, False, is_neut, g.get("location", ""), school_meta, city_coords, league=cfg.league) if aid in d1_ids else 0.0
 
         if hid in d1_ids and h_miles > 0:
             travel_miles_tot[hid] += h_miles
