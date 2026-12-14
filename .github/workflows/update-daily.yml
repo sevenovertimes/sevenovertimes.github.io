@@ -19,6 +19,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  issues: write
 
 env:
   TZ: America/New_York
@@ -69,6 +70,43 @@ jobs:
             git commit -m "Daily full rebuild ($(date -u +'%Y-%m-%d'))"
             git push
           fi
+
+      - name: Notify on newly flagged ambiguous conference games
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python - << 'EOF'
+          import json, subprocess, datetime
+          from pathlib import Path
+          today = datetime.date.today()
+          season = today.year + 1 if today.month >= 10 else today.year
+          sf = Path(f"data/seasons/{season}.json")
+          if not sf.exists():
+              raise SystemExit(0)
+          flagged = json.loads(sf.read_text(encoding="utf-8")).get("flagged_conf_games") or []
+          if not flagged:
+              raise SystemExit(0)
+          existing = subprocess.check_output(
+              ["gh", "issue", "list", "--state", "all", "--limit", "200", "--json", "title"],
+              text=True,
+          )
+          for fg in flagged:
+              gid = str(fg["id"])
+              if gid in existing:
+                  continue
+              title = f"Ambiguous conference game review: {fg['date']} {fg['matchup']} ({gid})"
+              body = (
+                  f"SevenOvertimes auto-flagged an unreviewed same-conference game:\n\n"
+                  f"- **Date:** {fg['date']} ({fg['status']})\n"
+                  f"- **Matchup:** {fg['matchup']} ({fg['conf']})\n"
+                  f"- **Venue:** {fg.get('loc') or '—'}\n"
+                  f"- **ESPN Notes:** {fg.get('notes') or '—'}\n"
+                  f"- **Reason:** {fg['reason']}\n"
+                  f"- **Currently counted as conference game:** `{fg['counted_as_conf']}`\n\n"
+                  f"To confirm or override permanently, add `\"{gid}\"` to `non_conf_ids` or `conf_ids` in `data/conf_game_overrides.json`."
+              )
+              subprocess.run(["gh", "issue", "create", "--title", title, "--body", body], check=False)
+          EOF
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

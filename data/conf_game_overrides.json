@@ -1,0 +1,16 @@
+{
+  "_comment": "Manual overrides for ambiguous same-conference games (ESPN game IDs). Auto-rules already exclude November neutral-site MTEs and early-season classics.",
+  "non_conf_ids": {
+    "401920515": "2026-11-18 Kansas vs West Virginia — Players Era 8 (Las Vegas, NV)",
+    "401920518": "2026-11-19 Houston vs Kansas — Players Era 8 Championship (Las Vegas, NV)",
+    "401920532": "2026-11-27 Maryland vs Oregon — Players Era 16 7th Place (Las Vegas, NV)",
+    "401920542": "2026-11-27 TCU vs Baylor — Players Era 16 3rd Place (Las Vegas, NV)",
+    "401912713": "2026-12-15 North Carolina vs NC State — Tobacco Road Classic (Greensboro, NC, non-conf)"
+  },
+  "conf_ids": {
+    "401921956": "2027-02-05 Michigan State @ Illinois — State Farm Center (Big Ten regular season; ESPN neutral flag typo)",
+    "401827163": "2026-01-19 Alabama A&M vs Alabama State — SWAC neutral-site conference game",
+    "401858731": "2026-01-30 Georgia Southern vs UL Monroe — Sun Belt relocated conference game",
+    "401812065": "2026-02-13 Hampton vs North Carolina A&T — NBA HBCU Classic (CAA conference game)"
+  }
+}

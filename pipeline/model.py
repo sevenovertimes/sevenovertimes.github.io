@@ -47,6 +47,83 @@ LOGIT_RIDGE_LAMBDA = 1.8
 # Symmetric logit clamp for game-level CumeWP (prevents +/-inf on 100% blowouts)
 CUME_WP_CLIP = 0.015
 
+# Keywords in ESPN game notes indicating an early-season MTE / classic (non-conference)
+_MTE_NOTE_KEYWORDS = (
+    "players era", "maui", "atlantis", "invitational", "classic", "challenge",
+    "showcase", "shootout", "tip-off", "tipoff", "festival", "holiday",
+    "cancun", "bahamas", "cayman", "emerald coast", "charleston", "empire",
+    "gotham", "sunshine", "myrtle beach", "boardwalk", "espn events",
+    "rady children", "hall of fame", "third place", "fifth place",
+    "seventh place", "consolation", "fort myers", "paradise jam", "diamond head",
+    "wooden legacy", "phil knight", "acrisure", "sanford pentagon", "barclays",
+)
+
+
+def load_conf_overrides() -> tuple[set[str], set[str]]:
+    """Load manual non_conf_ids and conf_ids from data/conf_game_overrides.json."""
+    p = DATA_DIR / "conf_game_overrides.json"
+    if not p.exists():
+        return set(), set()
+    try:
+        obj = json.loads(p.read_text(encoding="utf-8"))
+        return set(obj.get("non_conf_ids", {}).keys()), set(obj.get("conf_ids", {}).keys())
+    except Exception:
+        return set(), set()
+
+
+def classify_conference_game(
+    g: dict,
+    d1_teams: dict[int, dict],
+    non_conf_ids: set[str],
+    conf_ids: set[str],
+) -> tuple[bool, str | None]:
+    """
+    Determine whether a game truly counts as a conference game.
+    Excludes early-season MTE / neutral-site tournament matchups between same-conference foes
+    even when ESPN mistakenly sets conferenceCompetition=true.
+    Returns (is_conf_game, flag_reason_or_None).
+    """
+    gid = str(g.get("id", ""))
+    if gid in non_conf_ids:
+        return False, None
+    if gid in conf_ids:
+        return True, None
+
+    hid, aid = g.get("home_id"), g.get("away_id")
+    ht = d1_teams.get(hid)
+    at = d1_teams.get(aid)
+    if not ht or not at:
+        return False, None
+    hc, ac = ht.get("conf", ""), at.get("conf", "")
+    if not hc or hc != ac or hc == "Independent":
+        return False, None
+
+    dt = str(g.get("date") or "")
+    mo = int(dt[5:7]) if len(dt) >= 7 and dt[5:7].isdigit() else 1
+    is_neut = bool(g.get("neutral"))
+    notes = (g.get("notes") or "").strip()
+    nl = notes.lower()
+    espn_flag = bool(g.get("conf_game"))
+
+    # 1. Any November neutral-site game between conference foes is an MTE (non-conference)
+    if mo == 11 and is_neut:
+        return False, None
+
+    # 2. Pre-March games tagged with an MTE / classic / showcase event headline
+    if mo in (11, 12, 1, 2) and notes:
+        if any(kw in nl for kw in _MTE_NOTE_KEYWORDS) and "conference" not in nl:
+            return False, f"Auto-excluded MTE/Classic: {notes}"
+
+    # 3. Pre-March neutral-site game with NO manual override -> flag for review!
+    if mo in (11, 12, 1, 2) and is_neut:
+        return espn_flag, f"Unreviewed pre-March neutral same-conf game ({hc})"
+
+    # 4. November non-neutral game between conference foes -> flag if ESPN says conf
+    if mo == 11 and espn_flag:
+        return True, f"Unreviewed November same-conf game ({hc})"
+
+    return espn_flag, None
+
 
 def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Great-circle distance in statute miles between two (lat, lon) coordinates."""
@@ -481,6 +558,8 @@ def compute_season(
     cache.close()
 
     school_meta, city_coords = load_geo_lookups()
+    non_conf_ids, conf_ids = load_conf_overrides()
+    flagged_conf_games: list[dict] = []
 
     completed_games = [g for g in all_games if g["status"] == "post"]
     upcoming_games = [g for g in all_games if g["status"] in ("pre", "in")]
@@ -549,6 +628,14 @@ def compute_season(
         is_d1 = (hid in d1_ids) and (aid in d1_ids)
         home_won = hs > as_
         is_neut = bool(g["neutral"])
+        true_conf, conf_flag_reason = classify_conference_game(g, d1_teams, non_conf_ids, conf_ids)
+        if conf_flag_reason:
+            flagged_conf_games.append({
+                "id": gid, "date": g["date"], "status": "post",
+                "matchup": f"{a_name} vs {h_name}", "conf": d1_teams.get(hid, {}).get("conf", ""),
+                "loc": g.get("location", ""), "notes": g.get("notes", ""),
+                "counted_as_conf": true_conf, "reason": conf_flag_reason,
+            })
 
         # Travel distances
         h_miles = game_travel_miles(hid, aid, True, is_neut, g.get("location", ""), school_meta, city_coords) if hid in d1_ids else 0.0
@@ -610,7 +697,7 @@ def compute_season(
                 if h_rk <= cutoff:
                     resume_acc[aid][key][1 if home_won else 0] += 1
 
-            if g["conf_game"]:
+            if true_conf:
                 cwins[hid] += 1 if home_won else 0
                 closses[hid] += 0 if home_won else 1
                 cwins[aid] += 0 if home_won else 1
@@ -775,7 +862,7 @@ def compute_season(
             "as": as_,
             "h_wp": round(h_wp, 4) if h_wp is not None else None,
             "a_wp": a_wp,
-            "conf": g["conf_game"],
+            "conf": 1 if true_conf else 0,
             "neut": g["neutral"],
             "pbp": pbp_flag.get(gid, 0),
             "ot": g["ot"],
@@ -952,7 +1039,14 @@ def compute_season(
 
         hwp = pred["home_wp"]
         awp = 1.0 - hwp
-        is_conf_g = bool(g["conf_game"]) or (ht and at and ht["conf"] == at["conf"] and ht["conf"] not in ("", "Independent"))
+        is_conf_g, up_flag_reason = classify_conference_game(g, d1_teams, non_conf_ids, conf_ids)
+        if up_flag_reason:
+            flagged_conf_games.append({
+                "id": g["id"], "date": g["date"], "status": g["status"],
+                "matchup": f"{a_name} vs {h_name}", "conf": (ht or {}).get("conf", ""),
+                "loc": g.get("location", ""), "notes": g.get("notes", ""),
+                "counted_as_conf": is_conf_g, "reason": up_flag_reason,
+            })
         if ht:
             exp_rem_w[hid] += hwp
             exp_rem_l[hid] += awp
@@ -1089,7 +1183,13 @@ def compute_season(
             "double_doubles": dd_list,
             "triple_doubles": td_list,
         },
+        "flagged_conf_games": flagged_conf_games,
     }
+
+    if flagged_conf_games:
+        print(f"  [Season {season}] FLAGGED {len(flagged_conf_games)} ambiguous conference game(s):")
+        for fg in flagged_conf_games:
+            print(f"    - {fg['date']} {fg['matchup']} ({fg['conf']}) [{fg['id']}]: {fg['reason']} -> conf={fg['counted_as_conf']}")
 
     season_path.write_text(json.dumps(season_obj, separators=(",", ":")), encoding="utf-8")
     print(
