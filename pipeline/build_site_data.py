@@ -20,15 +20,146 @@ from pipeline.config import (
     detect_current_season,
     get_league_config,
 )
-from pipeline.model import apply_trip_chained_travel, classify_quadrant, load_geo_lookups
+from pipeline.model import (
+    apply_trip_chained_travel,
+    classify_quadrant,
+    load_geo_lookups,
+    resolve_game_coords,
+)
+from pipeline.nba_draft import normalize_player_name
 
 
-def _enrich_season_resume_and_travel(obj: dict, school_meta: dict, city_coords: dict, league: str = "men") -> None:
-    """Ensure every season (2008-2027 archive + live) has Q1-Q4 resume & v2 trip-chained travel."""
+def _repair_archive_conf_records(obj: dict) -> None:
+    """
+    Repair historical archive seasons (<=2025) where conference realignment or missing
+    legacy SQL `conf` flags left a team with a stale conference label or 0-0 / <8 conf games
+    (e.g., 2024 BYU 0-0, 2024 Houston American->Big XII, 2025 SMU American->ACC,
+    2018-2022 Valparaiso Horizon->MVC, 2008-2011 Nebraska/BYU/Utah/Colorado).
+    """
+    s_num = int(obj.get("season") or 0)
+    if s_num <= 0 or s_num >= 2026:
+        return
     teams = obj.get("teams") or []
     games = obj.get("games") or []
     if not teams or not games:
         return
+
+    tbyid = {int(t["team_id"]): t for t in teams}
+    repaired_tids: set[int] = set()
+    conf_changed = False
+
+    # Pass 1: Detect teams whose listed conf or cw+cl is broken (<8 conf games in a full season)
+    for t in teams:
+        tot = int(t.get("w", 0)) + int(t.get("l", 0))
+        ctot = int(t.get("cw", 0)) + int(t.get("cl", 0))
+        cur_conf = (t.get("conf") or "").strip()
+        if tot < 12 or ctot >= 8 or cur_conf.lower() in ("ind", "independent", "independents", "indep.", ""):
+            continue
+        tid = int(t["team_id"])
+        jan_mar_confs: Counter = Counter()
+        for g in games:
+            if g.get("home_id") != tid and g.get("away_id") != tid:
+                continue
+            dt = str(g.get("date") or "")
+            mmdd = dt[5:10]
+            if "01-01" <= mmdd <= "03-14":
+                oid = g["away_id"] if g["home_id"] == tid else g["home_id"]
+                ot = tbyid.get(int(oid))
+                oc = (ot.get("conf") or "").strip() if ot else ""
+                if oc and oc.lower() not in ("ind", "independent", "independents", "indep."):
+                    jan_mar_confs[oc] += 1
+        if not jan_mar_confs:
+            continue
+        top_conf, top_cnt = jan_mar_confs.most_common(1)[0]
+        if top_cnt >= 10:
+            if top_conf != cur_conf:
+                t["conf"] = top_conf
+                conf_changed = True
+            repaired_tids.add(tid)
+
+    if not repaired_tids:
+        return
+
+    # Pass 2: Mark same-conference games for repaired teams (Dec 1 – Mar 14, non-early-MTE) and recompute cw/cl
+    for g in games:
+        hid = int(g.get("home_id") or 0)
+        aid = int(g.get("away_id") or 0)
+        if hid not in repaired_tids and aid not in repaired_tids:
+            continue
+        ht = tbyid.get(hid)
+        at = tbyid.get(aid)
+        if not ht or not at:
+            continue
+        hconf = (ht.get("conf") or "").strip()
+        aconf = (at.get("conf") or "").strip()
+        if hconf and hconf == aconf:
+            mmdd = str(g.get("date") or "")[5:10]
+            # Regular-season conference play + conference tournaments (Dec 1 - Mar 15, non-neutral in Dec)
+            if (mmdd <= "03-15") or (mmdd >= "12-01" and not g.get("neut")):
+                g["conf"] = 1
+        elif g.get("conf") and hconf != aconf:
+            # Previously misflagged because of stale conference assignment (e.g. Houston vs AAC in 2024)
+            g["conf"] = 0
+
+    # Recompute cw/cl for every team touched by repaired games (ensuring symmetry for opponents too)
+    cw_acc: Counter = Counter()
+    cl_acc: Counter = Counter()
+    touched_confs = {tbyid[tid].get("conf") for tid in repaired_tids}
+    touched_tids = {
+        int(t["team_id"])
+        for t in teams
+        if int(t["team_id"]) in repaired_tids or t.get("conf") in touched_confs
+    }
+    for g in games:
+        if not g.get("conf"):
+            continue
+        hid = int(g.get("home_id") or 0)
+        aid = int(g.get("away_id") or 0)
+        home_won = (g.get("hs", 0) or 0) > (g.get("as", 0) or 0)
+        if hid in touched_tids:
+            if home_won:
+                cw_acc[hid] += 1
+            else:
+                cl_acc[hid] += 1
+        if aid in touched_tids:
+            if not home_won:
+                cw_acc[aid] += 1
+            else:
+                cl_acc[aid] += 1
+
+    for tid in touched_tids:
+        t = tbyid[tid]
+        if tid in repaired_tids or (cw_acc[tid] + cl_acc[tid] > int(t.get("cw", 0)) + int(t.get("cl", 0))):
+            t["cw"] = int(cw_acc[tid])
+            t["cl"] = int(cl_acc[tid])
+
+    # Keep conferences summary aligned if any team's conference changed
+    if conf_changed and obj.get("conferences"):
+        by_conf: dict[str, list[dict]] = defaultdict(list)
+        for t in teams:
+            c = (t.get("conf") or "").strip()
+            if c:
+                by_conf[c].append(t)
+        for cobj in obj["conferences"]:
+            cname = cobj.get("conf")
+            mems = by_conf.get(cname) or []
+            if mems:
+                mems_sorted = sorted(mems, key=lambda x: -(x.get("rating") or 0.0))
+                cobj["teams"] = len(mems)
+                cobj["avg_rating"] = round(sum(x.get("rating") or 0.0 for x in mems) / len(mems), 4)
+                top3 = mems_sorted[:3]
+                cobj["top3_rating"] = round(sum(x.get("rating") or 0.0 for x in top3) / len(top3), 4)
+                cobj["avg_sos"] = round(sum(x.get("sos") or 0.0 for x in mems) / len(mems), 4)
+
+
+def _enrich_season_resume_and_travel(obj: dict, school_meta: dict, city_coords: dict, league: str = "men") -> None:
+    """Ensure every season (2008-2027 archive + live) has repaired conf records, Q1-Q4 resume & v2 trip-chained travel."""
+    teams = obj.get("teams") or []
+    games = obj.get("games") or []
+    if not teams or not games:
+        return
+
+    _repair_archive_conf_records(obj)
 
     # Always upgrade travel to v2_chained (fixes Maui/international MTEs & multi-day trip chaining!)
     if obj.get("travel_model") != "v2_chained":
@@ -95,6 +226,7 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
     season_files = sorted(seasons_dir.glob("*.json"))
     available_seasons = []
     season_summaries = []
+    enriched_seasons: dict[int, dict] = {}
     cur_obj = None
 
     for sf in season_files:
@@ -104,6 +236,7 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
             continue
         obj = json.loads(sf.read_text(encoding="utf-8"))
         _enrich_season_resume_and_travel(obj, school_meta, city_coords, league=cfg.league)
+        enriched_seasons[s_num] = obj
         available_seasons.append(s_num)
 
         # Copy full season JSON to league site_seasons_dir/{season}.json
@@ -152,7 +285,10 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         (site_data_dir / "tourney_history.json").write_text("{}", encoding="utf-8")
 
     # Build live coach_history.json + venues_index.json for this league
-    _build_coach_and_venue_indexes(season_files, cfg)
+    _build_coach_and_venue_indexes(enriched_seasons, cfg, current_season)
+
+    # Export Men's NBA Mock Draft consensus (matched to ESPN player IDs + school-verified)
+    _write_nba_mock_draft(cur_obj, cfg)
 
     # Export current season CSVs (preserving legacy /data.csv, /todays_games.csv, /ranking_history.csv URLs!)
     if cur_obj:
@@ -181,25 +317,42 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
             yest_str = latest_d
             yest_final = [g for g in all_final if g["date"] == latest_d]
 
-        # Enrich final games with team ranks
+        def _with_coords(g: dict) -> dict:
+            loc = g.get("location") or g.get("loc") or ""
+            is_neut = bool(g.get("neutral") or g.get("neut"))
+            xy = resolve_game_coords(
+                g.get("home_id"),
+                is_neut,
+                loc,
+                school_meta,
+                city_coords,
+                league=cfg.league,
+            )
+            if xy:
+                return {**g, "lat": round(xy[0], 4), "lon": round(xy[1], 4)}
+            return dict(g)
+
+        # Enrich final games with team ranks and venue coordinates
         def _enrich_final(gl):
             out = []
             for g in gl:
                 ht = team_by_id.get(g["home_id"])
                 at = team_by_id.get(g["away_id"])
-                out.append({
+                out.append(_with_coords({
                     **g,
                     "home_rank": ht["rank"] if ht else None,
                     "away_rank": at["rank"] if at else None,
                     "home_rec": f"{ht['w']}-{ht['l']}" if ht else "",
                     "away_rec": f"{at['w']}-{at['l']}" if at else "",
-                })
+                }))
             # Sort by best matchup (lowest combined rank)
             out.sort(key=lambda x: ((x["home_rank"] or 400) + (x["away_rank"] or 400)))
             return out
 
-        today_up.sort(key=lambda x: ((x.get("home_rank") or 400) + (x.get("away_rank") or 400)))
-        tmrw_up.sort(key=lambda x: ((x.get("home_rank") or 400) + (x.get("away_rank") or 400)))
+        today_up_out = [_with_coords(g) for g in today_up]
+        tmrw_up_out = [_with_coords(g) for g in tmrw_up]
+        today_up_out.sort(key=lambda x: ((x.get("home_rank") or 400) + (x.get("away_rank") or 400)))
+        tmrw_up_out.sort(key=lambda x: ((x.get("home_rank") or 400) + (x.get("away_rank") or 400)))
 
         daily_payload = {
             "league": cfg.league,
@@ -208,9 +361,9 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
             "today_date": today_str,
             "yesterday_date": yest_str,
             "tomorrow_date": tmrw_str,
-            "today_upcoming": today_up,
+            "today_upcoming": today_up_out,
             "today_final": _enrich_final(today_final),
-            "tomorrow_upcoming": tmrw_up,
+            "tomorrow_upcoming": tmrw_up_out,
             "yesterday_final": _enrich_final(yest_final),
         }
         (site_data_dir / "daily.json").write_text(
@@ -458,7 +611,11 @@ def normalize_venue_name(raw_loc: str) -> tuple[str, str]:
     return canon, city_hint
 
 
-def _build_coach_and_venue_indexes(season_files: list[Path], cfg: LeagueConfig) -> None:
+def _build_coach_and_venue_indexes(
+    enriched_seasons: dict[int, dict],
+    cfg: LeagueConfig,
+    current_season: int,
+) -> None:
     """Merge 2026+ live coaches into coach_history.json and build league venues_index.json."""
     # 1. Coach history + coaching trees
     if cfg.use_men_archives:
@@ -498,17 +655,17 @@ def _build_coach_and_venue_indexes(season_files: list[Path], cfg: LeagueConfig) 
     # 2. Venue aggregator across all seasons
     venue_stats: dict[str, dict] = {}
 
-    for sf in season_files:
-        try:
-            s_num = int(sf.stem)
-        except ValueError:
-            continue
-        obj = json.loads(sf.read_text(encoding="utf-8"))
-
+    for s_num, obj in sorted(enriched_seasons.items()):
         # Enrich existing historical coach rows with SevenOvertimes rank/rating/sos_rank/conf W-L
         for t in obj.get("teams") or []:
             tid_i = int(t["team_id"])
             matched_rows = rows_by_season_tid.get((s_num, tid_i)) or []
+            if not matched_rows:
+                continue
+            t_cw = int(t.get("cw", 0) or 0)
+            t_cl = int(t.get("cl", 0) or 0)
+            t_conf = (t.get("conf") or "").strip()
+
             for r in matched_rows:
                 if r.get("rank") is None and t.get("rank") is not None:
                     r["rank"] = t.get("rank")
@@ -516,15 +673,47 @@ def _build_coach_and_venue_indexes(season_files: list[Path], cfg: LeagueConfig) 
                     r["rating"] = t.get("rating")
                 if r.get("sos_rank") is None and t.get("sos_rank") is not None:
                     r["sos_rank"] = t.get("sos_rank")
-                if not r.get("conf") and t.get("conf"):
-                    r["conf"] = t.get("conf")
-                if len(matched_rows) == 1:
-                    if not r.get("cw") and not r.get("cl"):
-                        r["cw"] = t.get("cw", 0)
-                        r["cl"] = t.get("cl", 0)
-                    if not r.get("w") and not r.get("l"):
-                        r["w"] = t.get("w", 0)
-                        r["l"] = t.get("l", 0)
+                if t_conf and (not r.get("conf") or (t_cw + t_cl >= 10 and (int(r.get("cw") or 0) + int(r.get("cl") or 0)) < 8)):
+                    r["conf"] = t_conf
+
+            if len(matched_rows) == 1:
+                r = matched_rows[0]
+                r_ctot = int(r.get("cw") or 0) + int(r.get("cl") or 0)
+                if r_ctot == 0 or (s_num <= 2025 and r_ctot < 8 and (t_cw + t_cl) >= 10):
+                    r["cw"] = t_cw
+                    r["cl"] = t_cl
+                if not r.get("w") and not r.get("l"):
+                    r["w"] = t.get("w", 0)
+                    r["l"] = t.get("l", 0)
+            else:
+                # Multi-coach season (e.g. 1-game suspension like Mark Few / Gonzaga 2022, or mid-season change)
+                row_games = [int(r.get("w") or 0) + int(r.get("l") or 0) for r in matched_rows]
+                tot_cg = sum(row_games)
+                max_idx = max(range(len(matched_rows)), key=lambda i: row_games[i])
+                other_games = tot_cg - row_games[max_idx]
+                primary_r = matched_rows[max_idx]
+                # If a primary coach coached >=90% of games (acting coach only filled in for 1-2 games),
+                # credit the team's conference record to the primary coach when untracked, and null out the acting stub.
+                if (
+                    tot_cg > 0
+                    and other_games <= 2
+                    and row_games[max_idx] >= 0.90 * tot_cg
+                    and (t_cw + t_cl) > 0
+                    and (t_cw + t_cl) <= row_games[max_idx]
+                ):
+                    if (int(primary_r.get("cw") or 0) + int(primary_r.get("cl") or 0)) == 0:
+                        primary_r["cw"] = t_cw
+                        primary_r["cl"] = t_cl
+                    for i, r in enumerate(matched_rows):
+                        if i != max_idx and (int(r.get("cw") or 0) + int(r.get("cl") or 0)) == 0:
+                            r["cw"] = None
+                            r["cl"] = None
+                else:
+                    # Genuine mid-season split: show "—" instead of misleading 0-0 when per-coach conf split is untracked
+                    for r in matched_rows:
+                        if (int(r.get("cw") or 0) + int(r.get("cl") or 0)) == 0:
+                            r["cw"] = None
+                            r["cl"] = None
 
         # Merge live season coaches (2027+) into coach_history (2008-2026 come from authoritative archive)
         if s_num >= 2027:
@@ -583,8 +772,19 @@ def _build_coach_and_venue_indexes(season_files: list[Path], cfg: LeagueConfig) 
             if s_num > vs["last_season"]:
                 vs["last_season"] = s_num
 
-    for cname in coach_hist:
-        coach_hist[cname].sort(key=lambda x: -x["season"])
+    for cname, rows in coach_hist.items():
+        for r in rows:
+            # Never show bogus 0-0 conf record on completed historical seasons where team wasn't matched
+            if (
+                int(r.get("season") or 0) < current_season
+                and r.get("cw") == 0
+                and r.get("cl") == 0
+                and (int(r.get("w") or 0) + int(r.get("l") or 0)) >= 10
+                and (r.get("conf") or "").strip().lower() not in ("ind", "independent", "independents", "indep.", "")
+            ):
+                r["cw"] = None
+                r["cl"] = None
+        rows.sort(key=lambda x: -x["season"])
 
     (cfg.site_data_dir / "coach_history.json").write_text(
         json.dumps(coach_hist, separators=(",", ":")), encoding="utf-8"
@@ -603,3 +803,159 @@ def _build_coach_and_venue_indexes(season_files: list[Path], cfg: LeagueConfig) 
     (cfg.site_data_dir / "venues_index.json").write_text(
         json.dumps(venues_sorted[:250], separators=(",", ":")), encoding="utf-8"
     )
+
+
+_SCHOOL_MATCH_ALIASES: dict[str, str] = {
+    "uconn": "connecticut",
+    "unc": "north carolina",
+    "usc": "usc",
+    "southern california": "usc",
+    "ucla": "ucla",
+    "lsu": "lsu",
+    "byu": "byu",
+    "smu": "smu",
+    "tcu": "tcu",
+    "ucf": "ucf",
+    "unlv": "unlv",
+    "vcu": "vcu",
+    "ole miss": "ole miss",
+    "mississippi": "ole miss",
+    "pitt": "pittsburgh",
+    "miami fl": "miami",
+    "miami (fl)": "miami",
+    "nc state": "nc state",
+    "north carolina state": "nc state",
+    "st johns": "st johns",
+    "saint johns": "st johns",
+    "st marys": "saint marys",
+    "saint marys": "saint marys",
+    "florida state": "florida st",
+    "michigan state": "michigan st",
+    "ohio state": "ohio st",
+    "oklahoma state": "oklahoma st",
+    "penn state": "penn st",
+    "kansas state": "kansas st",
+    "iowa state": "iowa st",
+    "arizona state": "arizona st",
+    "oregon state": "oregon st",
+    "washington state": "washington st",
+    "san diego state": "san diego st",
+    "boise state": "boise st",
+    "mississippi state": "mississippi st",
+    "colorado state": "colorado st",
+    "utah state": "utah st",
+    "fresno state": "fresno st",
+    "wichita state": "wichita st",
+    "texas a&m": "texas am",
+}
+
+
+def _norm_school_match(raw: str) -> str:
+    s = re.sub(r"[^a-z0-9 ]+", "", str(raw or "").lower()).strip()
+    s = re.sub(r"\s+", " ", s)
+    if s in _SCHOOL_MATCH_ALIASES:
+        return _SCHOOL_MATCH_ALIASES[s]
+    if s.endswith(" state"):
+        s = s[:-6] + " st"
+    return _SCHOOL_MATCH_ALIASES.get(s, s)
+
+
+def _schools_compatible(draft_school: str, team_name: str) -> bool:
+    if not draft_school:
+        return True
+    a = _norm_school_match(draft_school)
+    b = _norm_school_match(team_name)
+    if not a or not b:
+        return True
+    if a == b:
+        return True
+    # Allow close prefix match only when one contains the other as whole word
+    return a in b.split() or b in a.split() or (len(a) >= 5 and (a in b or b in a))
+
+
+def _write_nba_mock_draft(cur_obj: dict | None, cfg: LeagueConfig) -> None:
+    """Build site/data/nba_mock_draft.json for Men's basketball (empty stub for Women's)."""
+    out_path = cfg.site_data_dir / "nba_mock_draft.json"
+    if cfg.league != "men":
+        out_path.write_text(
+            json.dumps({"draft_year": None, "updated_at": "", "sources": [], "prospects": [], "by_pid": {}}, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        return
+
+    src_path = DATA_DIR / "nba_mock_draft.json"
+    if not src_path.exists():
+        out_path.write_text(
+            json.dumps({"draft_year": None, "updated_at": "", "sources": [], "prospects": [], "by_pid": {}}, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        return
+
+    raw = json.loads(src_path.read_text(encoding="utf-8"))
+    # Index current-season D1 players from rosters + players list
+    roster_by_key: dict[str, list[dict]] = defaultdict(list)
+    roster_by_last_school: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    if cur_obj:
+        for t in cur_obj.get("teams") or []:
+            tid = t["team_id"]
+            tname = t["team"]
+            tkey = _norm_school_match(tname)
+            for p in t.get("roster") or []:
+                nk = normalize_player_name(p.get("name", ""))
+                if not nk:
+                    continue
+                rec = {"pid": p.get("pid"), "team_id": tid, "team": tname, "name": p.get("name", ""), "nk": nk}
+                roster_by_key[nk].append(rec)
+                parts = nk.split()
+                if len(parts) >= 2:
+                    roster_by_last_school[(parts[-1], tkey)].append(rec)
+
+    by_pid: dict[str, dict] = {}
+    by_team_name: dict[str, dict] = {}
+    enriched_prospects = []
+
+    for pr in raw.get("prospects") or []:
+        nk = pr.get("key") or normalize_player_name(pr.get("name", ""))
+        dschool = pr.get("school", "")
+        matched = None
+
+        # 1. Exact normalized name match with school compatibility check
+        cands = roster_by_key.get(nk) or []
+        if len(cands) == 1 and _schools_compatible(dschool, cands[0]["team"]):
+            matched = cands[0]
+        elif len(cands) > 1:
+            for c in cands:
+                if _schools_compatible(dschool, c["team"]):
+                    matched = c
+                    break
+
+        # 2. Same-school + same-lastname + first-name prefix fallback (e.g. Neoklis Avdalas -> Neo Avdalas)
+        if matched is None and dschool and " " in nk:
+            parts = nk.split()
+            first, last = parts[0], parts[-1]
+            s_cands = roster_by_last_school.get((last, _norm_school_match(dschool))) or []
+            for c in s_cands:
+                c_first = c["nk"].split()[0]
+                if len(first) >= 2 and len(c_first) >= 2 and (first.startswith(c_first) or c_first.startswith(first)):
+                    matched = c
+                    break
+
+        item = dict(pr)
+        if matched:
+            item["pid"] = matched["pid"]
+            item["team_id"] = matched["team_id"]
+            item["team"] = matched["team"]
+            if matched["pid"] is not None:
+                by_pid[str(matched["pid"])] = item
+            by_team_name[f"{matched['team_id']}|{matched['nk']}"] = item
+        enriched_prospects.append(item)
+
+    payload = {
+        "draft_year": raw.get("draft_year"),
+        "updated_at": raw.get("updated_at", ""),
+        "sources": raw.get("sources") or [],
+        "prospects": enriched_prospects,
+        "by_pid": by_pid,
+        "by_team_name": by_team_name,
+    }
+    out_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")

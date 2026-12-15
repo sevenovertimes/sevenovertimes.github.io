@@ -385,6 +385,61 @@ table.data-table tbody tr:hover {
 .badge-neu { background: var(--accent-soft); color: var(--accent); }
 .badge-live { background: #dc2626; color: #fff; animation: pulse 1.5s infinite; }
 
+/* NBA Mock Draft Projection Badges */
+.badge-draft-top5 {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+.badge-draft-lottery {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+.badge-draft-first {
+  background: #dbeafe;
+  color: #1e40af;
+  border: 1px solid #93c5fd;
+}
+.badge-draft-second {
+  background: #f3e8ff;
+  color: #6b21a8;
+  border: 1px solid #d8b4fe;
+}
+.badge-draft-watch {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+.pill-draft-jump {
+  border-color: #f59e0b;
+  color: #92400e;
+  background: #fffbeb;
+}
+.pill-draft-jump:hover {
+  border-color: #d97706;
+  color: #78350f;
+  background: #fef3c7;
+}
+.draft-legend-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+.draft-profile-card {
+  border-left: 4px solid #f59e0b;
+}
+a.player-link {
+  color: var(--text);
+}
+a.player-link:hover {
+  color: var(--accent);
+}
+
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
@@ -413,7 +468,7 @@ table.data-table tbody tr:hover {
 /* Game Cards Grid (Today / Yesterday) */
 .games-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 14px;
 }
 .game-card {
@@ -425,13 +480,75 @@ table.data-table tbody tr:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 .game-card-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   font-size: 0.76rem;
   color: var(--text-muted);
+}
+.game-card-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.badge-dist {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Games Near Me Filter Bar */
+.pill-near {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pill-near .pin-icon {
+  flex-shrink: 0;
+}
+.near-bar {
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.near-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.near-status {
+  font-size: 0.84rem;
+  color: var(--text);
+}
+.near-status-text {
+  color: var(--text-muted);
+}
+.near-status-text strong {
+  color: var(--text);
+}
+.near-status-err {
+  color: var(--red);
+  font-weight: 600;
+}
+.near-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.near-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.near-form .input {
+  width: 240px;
 }
 .game-team-row {
   display: flex;
@@ -564,23 +681,48 @@ table.data-table tbody tr:hover {
 /* School Metadata Bar & Tournament Resume Pills */
 .school-meta-bar {
   display: flex;
-  flex-wrap: wrap;
-  gap: 14px 28px;
+  flex-wrap: nowrap;
+  gap: 10px 20px;
   align-items: center;
-  padding: 12px 18px;
+  justify-content: space-between;
+  padding: 10px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.school-meta-bar::-webkit-scrollbar {
+  display: none;
 }
 .meta-item {
   display: flex;
   flex-direction: column;
+  gap: 1px;
+  font-size: 0.84rem;
+  min-width: 0;
+  white-space: nowrap;
+}
+.meta-val {
+  display: inline-flex;
+  align-items: center;
   gap: 2px;
-  font-size: 0.88rem;
+  white-space: nowrap;
+}
+.meta-sep {
+  color: var(--text-muted);
+  margin: 0 2px;
 }
 .meta-lbl {
-  font-size: 0.7rem;
+  font-size: 0.67rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
+}
+@media (max-width: 960px) {
+  .school-meta-bar {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 10px 18px;
+  }
 }
 .resume-pills {
   display: flex;
@@ -687,35 +829,37 @@ a.tree-node:hover {
   }
   .header-top {
     padding-bottom: 6px;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: nowrap;
   }
   .brand {
-    gap: 6px;
+    gap: 5px;
+    min-width: 0;
   }
   .brand-title {
-    font-size: 1.02rem;
+    font-size: 0.96rem;
   }
   .brand-badge {
-    font-size: 0.6rem;
-    padding: 1px 5px;
+    font-size: 0.58rem;
+    padding: 1px 4px;
   }
   .header-controls {
-    gap: 6px;
+    gap: 5px;
     flex-wrap: nowrap;
+    min-width: 0;
   }
   .league-btn {
-    padding: 3px 7px;
-    font-size: 0.72rem;
+    padding: 3px 6px;
+    font-size: 0.7rem;
   }
   .update-pill,
   .mobile-hide-btn {
     display: none;
   }
   .season-select {
-    font-size: 0.74rem;
-    padding: 4px 6px;
-    max-width: 112px;
+    font-size: 0.72rem;
+    padding: 4px 5px;
+    max-width: 96px;
   }
   .nav-link {
     padding: 7px 10px;
@@ -793,6 +937,24 @@ a.tree-node:hover {
   table.rk-mobile-compact .rank-num {
     width: 34px;
     padding-right: 4px;
+  }
+  .near-bar-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .near-controls {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .near-form {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+  .near-form .input {
+    width: auto;
+    flex: 1;
+    min-width: 0;
   }
 }
 

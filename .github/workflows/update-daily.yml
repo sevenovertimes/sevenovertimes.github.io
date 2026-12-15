@@ -87,6 +87,9 @@ jobs:
           if [ -d data/women/seasons ]; then
             git add data/women/seasons/
           fi
+          if [ -f data/nba_mock_draft.json ]; then
+            git add data/nba_mock_draft.json
+          fi
           if ! git diff --staged --quiet; then
             git commit -m "Daily full rebuild ($(date -u +'%Y-%m-%d'))"
             git pull --rebase origin main

@@ -27,13 +27,29 @@
     coachHistory: null,     // data/coach_history.json
     coachingTrees: null,    // data/coaching_trees.json
     venuesIndex: null,      // data/venues_index.json
+    nbaDraft: null,         // data/nba_mock_draft.json (Men's current season)
     currentSeason: null,
     charts: [],             // active Chart.js instances to clean up on navigation
     rankFilter: { search: "", conf: "", pill: "all", sortKey: "rank", sortDir: "asc", mobileFull: false },
     statsFilter: { search: "", conf: "", sortKey: "off_eff", sortDir: "desc" },
-    playerFilter: { search: "", conf: "", yr: "", sortKey: "rank", sortDir: "asc" },
+    playerFilter: { search: "", conf: "", yr: "", confOnly: false, draftOnly: false, sortKey: "rank", sortDir: "asc" },
     confSort: { sortKey: "rank", sortDir: "asc" },
     toolTab: "simulator",
+    nearMe: (() => {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem("so_near_me") || "null");
+        if (saved && typeof saved.lat === "number" && typeof saved.lon === "number") {
+          return {
+            lat: saved.lat,
+            lon: saved.lon,
+            label: saved.label || "your location",
+            radius: saved.radius != null ? Number(saved.radius) : 100,
+            source: saved.source || "saved",
+          };
+        }
+      } catch {}
+      return { lat: null, lon: null, label: "", radius: 100, source: "" };
+    })(),
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -146,6 +162,85 @@
     if (state.venuesIndex) return state.venuesIndex;
     state.venuesIndex = await fetchJson("data/venues_index.json").catch(() => ([]));
     return state.venuesIndex;
+  }
+
+  async function getNbaMockDraft() {
+    if (IS_WOMEN) return null;
+    if (state.nbaDraft !== null) return state.nbaDraft;
+    state.nbaDraft = await fetchJson("data/nba_mock_draft.json").catch(() => ({ draft_year: null, sources: [], prospects: [], by_pid: {}, by_team_name: {} }));
+    return state.nbaDraft;
+  }
+
+  function normPlayerKeyJS(name) {
+    return String(name || "")
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/['’.]/g, "")
+      .replace(/-/g, " ")
+      .replace(/\b(jr|sr|ii|iii|iv|v)\b/gi, "")
+      .replace(/[^a-z0-9 ]+/gi, " ")
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function getPlayerDraftInfo(p, season, draftData, teamIdOverride = null) {
+    if (IS_WOMEN || !draftData || !draftData.draft_year) return null;
+    if (Number(season) !== Number(draftData.draft_year)) return null;
+    const byPid = draftData.by_pid || {};
+    if (p.pid != null && byPid[String(p.pid)]) return byPid[String(p.pid)];
+    const byTN = draftData.by_team_name || {};
+    const tid = teamIdOverride != null ? teamIdOverride : p.team_id;
+    if (tid != null && p.name) {
+      const k = `${tid}|${normPlayerKeyJS(p.name)}`;
+      if (byTN[k]) return byTN[k];
+    }
+    return null;
+  }
+
+  function formatDraftTooltip(info, draftData) {
+    if (!info) return "";
+    const srcNameById = {};
+    for (const s of (draftData && draftData.sources) || []) srcNameById[s.id] = s.name;
+    const rankParts = Object.entries(info.ranks || {}).map(([sid, rk]) => `${srcNameById[sid] || sid} #${rk}`);
+    const rangeStr = info.high === info.low ? `#${info.high}` : `#${info.high}–#${info.low}`;
+    const yr = (draftData && draftData.draft_year) ? `${draftData.draft_year} ` : "";
+    return `${yr}NBA Mock Draft Consensus #${info.rank} (${info.tier_label} · Avg ${info.avg_rank}, Range ${rangeStr})${rankParts.length ? " — " + rankParts.join(", ") : ""}`;
+  }
+
+  function nbaDraftBadge(info, draftData, compact = false) {
+    if (!info) return "";
+    const clsMap = {
+      top5: "badge-draft-top5",
+      lottery: "badge-draft-lottery",
+      first: "badge-draft-first",
+      second: "badge-draft-second",
+      watch: "badge-draft-watch",
+    };
+    const cls = clsMap[info.tier] || "badge-draft-watch";
+    const tip = formatDraftTooltip(info, draftData);
+    let label = info.tier_label;
+    if (info.tier === "top5") label = compact ? `Top Pick #${info.rank}` : `Top Pick · #${info.rank}`;
+    else if (info.tier === "lottery") label = compact ? `Lottery #${info.rank}` : `Lottery · #${info.rank}`;
+    else if (info.tier === "first") label = compact ? `1st Rd #${info.rank}` : `1st Rd · #${info.rank}`;
+    else if (info.tier === "second") label = compact ? `2nd Rd #${info.rank}` : `2nd Rd · #${info.rank}`;
+    else label = "2nd Rd Watch";
+    return `<span class="badge ${cls}" title="${esc(tip)}">${esc(label)}</span>`;
+  }
+
+  function playerLink(name, pid, teamId, season) {
+    const tPart = teamId != null ? encodeURIComponent(String(teamId)) : "0";
+    const pPart = pid != null ? encodeURIComponent(String(pid)) : encodeURIComponent(String(name || ""));
+    return `<a href="#player/${season}/${tPart}/${pPart}" class="player-link"><strong>${esc(name)}</strong></a>`;
+  }
+
+  function normYrCode(v) {
+    const s = String(v || "").trim().toUpperCase();
+    if (s === "FR" || s === "FRESHMAN") return "FR";
+    if (s === "SO" || s === "SOPHOMORE") return "SO";
+    if (s === "JR" || s === "JUNIOR") return "JR";
+    if (s === "SR" || s === "SENIOR" || s === "GR" || s === "GRAD") return "SR";
+    return s;
   }
 
   const VENUE_ALIASES_JS = {
@@ -435,18 +530,117 @@
     drawRows();
   }
 
-  function renderGameCardUpcoming(g, season) {
+  function haversineMiles(lat1, lon1, lat2, lon2) {
+    const r = 3958.7613;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const p1 = toRad(lat1);
+    const p2 = toRad(lat2);
+    const dp = toRad(lat2 - lat1);
+    const dl = toRad(lon2 - lon1);
+    const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+    return 2 * r * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+
+  function fmtDistance(mi) {
+    if (mi == null || isNaN(mi)) return "";
+    return mi < 10 ? `${mi.toFixed(1)} mi` : `${Math.round(mi).toLocaleString()} mi`;
+  }
+
+  function saveNearMeState() {
+    try {
+      if (state.nearMe.lat != null && state.nearMe.lon != null) {
+        sessionStorage.setItem("so_near_me", JSON.stringify(state.nearMe));
+      }
+    } catch {}
+  }
+
+  function getGameCoords(g, schoolMeta) {
+    if (g.lat != null && g.lon != null) return [Number(g.lat), Number(g.lon)];
+    const isNeut = Boolean(g.neutral || g.neut);
+    if (!isNeut && schoolMeta && g.home_id != null) {
+      const sm = schoolMeta[String(g.home_id)];
+      if (sm && sm.lat != null && sm.lon != null) return [Number(sm.lat), Number(sm.lon)];
+    }
+    return null;
+  }
+
+  async function lookupManualLocation(rawQuery, schoolMeta) {
+    const q = String(rawQuery || "").trim();
+    if (!q) return null;
+
+    // 1. Fast path for 5-digit US ZIP codes via Zippopotam.us
+    if (/^\d{5}$/.test(q)) {
+      try {
+        const res = await fetch(`https://api.zippopotam.us/us/${q}`);
+        if (res.ok) {
+          const data = await res.json();
+          const place = data.places && data.places[0];
+          if (place && place.latitude && place.longitude) {
+            const pName = place["place name"] || "";
+            const stAbbr = place["state abbreviation"] || "";
+            return {
+              lat: Number(place.latitude),
+              lon: Number(place.longitude),
+              label: pName && stAbbr ? `${pName}, ${stAbbr} (${q})` : q,
+            };
+          }
+        }
+      } catch {}
+    }
+
+    // 2. General City, State / place lookup via OpenStreetMap Nominatim
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us,ca&q=${encodeURIComponent(q)}`;
+      const res = await fetch(url, { headers: { Accept: "application/json" } });
+      if (res.ok) {
+        const arr = await res.json();
+        if (Array.isArray(arr) && arr.length && arr[0].lat && arr[0].lon) {
+          const parts = String(arr[0].display_name || q).split(",").map((s) => s.trim()).filter(Boolean);
+          const cleanLabel = parts.length >= 2 ? `${parts[0]}, ${parts[1]}` : (parts[0] || q);
+          return {
+            lat: Number(arr[0].lat),
+            lon: Number(arr[0].lon),
+            label: cleanLabel,
+          };
+        }
+      }
+    } catch {}
+
+    // 3. Offline / local fallback against school_metadata.json (ZIP, City/State, or School name)
+    if (schoolMeta) {
+      const ql = q.toLowerCase();
+      const entries = Object.values(schoolMeta);
+      const match =
+        entries.find((m) => m && m.lat != null && m.lon != null && String(m.zip || "").trim() === q) ||
+        entries.find((m) => m && m.lat != null && m.lon != null && `${m.city || ""}, ${m.state || ""}`.toLowerCase() === ql) ||
+        entries.find((m) => m && m.lat != null && m.lon != null && (m.city || "").toLowerCase() === ql) ||
+        entries.find((m) => m && m.lat != null && m.lon != null && (m.school || "").toLowerCase() === ql) ||
+        entries.find((m) => m && m.lat != null && m.lon != null && `${m.city || ""}, ${m.state || ""}`.toLowerCase().includes(ql));
+      if (match) {
+        return {
+          lat: Number(match.lat),
+          lon: Number(match.lon),
+          label: match.city && match.state ? `${match.city}, ${match.state}` : (match.school || q),
+        };
+      }
+    }
+    return null;
+  }
+
+  function renderGameCardUpcoming(g, season, distMiles = null) {
     const isLive = g.status === "in";
     const favHome = g.home_wp >= 0.5;
     const favName = favHome ? g.home : g.away;
     const favProb = favHome ? g.home_wp : 1 - g.home_wp;
     const spread = Math.abs(g.pred_margin).toFixed(1);
     const timeStr = g.status_detail || (g.start_utc ? new Date(g.start_utc).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
+    const metaTags = `${g.neutral ? "Neutral" : ""}${g.conf_game ? (g.neutral ? " · Conf" : "Conf") : ""}`;
+    const distBadge = distMiles != null ? `<span class="badge badge-dist" title="Straight-line distance to venue">${fmtDistance(distMiles)}</span>` : "";
 
     return `<div class="game-card">
       <div class="game-card-head">
         <span>${isLive ? `<span class="badge badge-live">LIVE</span> ` : ""}${esc(timeStr)}${g.tv ? ` · ${esc(g.tv)}` : ""}</span>
-        <span>${g.neutral ? "Neutral" : ""}${g.conf_game ? (g.neutral ? " · Conf" : "Conf") : ""}</span>
+        <span class="game-card-head-right">${distBadge}${metaTags ? `<span>${metaTags}</span>` : ""}</span>
       </div>
       <div class="game-team-row">
         <div class="game-team-name">
@@ -471,16 +665,17 @@
     </div>`;
   }
 
-  function renderGameCardFinal(g, season) {
+  function renderGameCardFinal(g, season, distMiles = null) {
     const homeWon = g.hs > g.as;
     const hWp = g.h_wp != null ? g.h_wp : 0.5;
     const aWp = g.a_wp != null ? g.a_wp : 1 - hWp;
     const winWp = homeWon ? hWp : aWp;
     const upsetDeserved = winWp < 0.45;
+    const distBadge = distMiles != null ? `<span class="badge badge-dist" title="Straight-line distance to venue">${fmtDistance(distMiles)}</span>` : "";
     return `<div class="game-card">
       <div class="game-card-head">
         <span>Final${g.ot ? (g.ot > 1 ? ` (${g.ot}OT)` : " (OT)") : ""}${g.neut ? " · Neutral" : ""}${g.conf ? " · Conf" : ""}</span>
-        ${upsetDeserved ? `<span class="badge badge-neg">Won w/ ${(winWp * 100).toFixed(0)}% Cume WP</span>` : `<span>Winner Cume WP: <strong>${(winWp * 100).toFixed(1)}%</strong></span>`}
+        <span class="game-card-head-right">${distBadge}${upsetDeserved ? `<span class="badge badge-neg">Won w/ ${(winWp * 100).toFixed(0)}% Cume WP</span>` : `<span>Winner Cume WP: <strong>${(winWp * 100).toFixed(1)}%</strong></span>`}</span>
       </div>
       <div class="game-team-row">
         <div class="game-team-name">
@@ -517,6 +712,10 @@
     const up = d.today_upcoming || [];
     const fin = d.today_final || [];
     const tmrw = d.tomorrow_upcoming || [];
+    let activeMode = "all";
+    let nearStatusMsg = "";
+    let nearStatusError = false;
+    let locating = false;
 
     app.innerHTML = `
       <div class="toolbar">
@@ -525,19 +724,161 @@
           <button class="pill-btn active" data-tfilter="all">All (${up.length + fin.length})</button>
           <button class="pill-btn" data-tfilter="top25">Top 25 Involved</button>
           <button class="pill-btn" data-tfilter="close">Projected Close (&le;4 pts)</button>
+          <button class="pill-btn pill-near" data-tfilter="near" id="near-me-btn">
+            <svg class="pin-icon" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M8 1.5A4.5 4.5 0 0 0 3.5 6c0 3.1 4.5 8.5 4.5 8.5S12.5 9.1 12.5 6A4.5 4.5 0 0 0 8 1.5zm0 6.2a1.7 1.7 0 1 1 0-3.4 1.7 1.7 0 0 1 0 3.4z"/></svg>
+            Games Near Me
+          </button>
           <a class="btn btn-secondary" href="todays_games.csv" download>CSV</a>
         </div>
       </div>
+      <div id="near-me-bar" class="card near-bar" style="display:none">
+        <div class="near-bar-row">
+          <div id="near-status" class="near-status"></div>
+          <div class="near-controls">
+            <select id="near-radius" class="select" aria-label="Search radius">
+              <option value="25">Within 25 mi</option>
+              <option value="50">Within 50 mi</option>
+              <option value="100">Within 100 mi</option>
+              <option value="250">Within 250 mi</option>
+              <option value="500">Within 500 mi</option>
+              <option value="0">All (Closest First)</option>
+            </select>
+            <form id="near-form" class="near-form">
+              <input id="near-input" class="input" type="text" placeholder="ZIP or City, ST (e.g. 89101 or Durham, NC)" aria-label="Enter ZIP code or City and State" />
+              <button class="btn btn-secondary" type="submit" id="near-go-btn">Set Location</button>
+            </form>
+            <button class="btn" type="button" id="near-gps-btn">Use My Location</button>
+          </div>
+        </div>
+      </div>
       <div id="today-content"></div>
-      ${
-        tmrw.length
-          ? `<h3 class="section-title" style="margin-top:28px">Tomorrow's Slate (${fmtDateShort(d.tomorrow_date)} · ${tmrw.length} games)</h3>
-             <div class="games-grid">${tmrw.slice(0, 30).map((g) => renderGameCardUpcoming(g, s)).join("")}</div>`
-          : ""
-      }
+      <div id="tomorrow-section"></div>
     `;
 
-    function drawToday(mode) {
+    const nearBar = $("#near-me-bar");
+    const nearStatus = $("#near-status");
+    const nearRadiusSel = $("#near-radius");
+    const nearInput = $("#near-input");
+    const nearGpsBtn = $("#near-gps-btn");
+    const nearGoBtn = $("#near-go-btn");
+    nearRadiusSel.value = String(state.nearMe.radius);
+
+    function annotateWithDist(list, schoolMeta) {
+      const { lat, lon } = state.nearMe;
+      if (lat == null || lon == null) return [];
+      const out = [];
+      for (const g of list) {
+        const xy = getGameCoords(g, schoolMeta);
+        if (!xy) continue;
+        const dist = haversineMiles(lat, lon, xy[0], xy[1]);
+        out.push({ g, dist });
+      }
+      out.sort((a, b) => a.dist - b.dist || ((a.g.home_rank || 400) + (a.g.away_rank || 400)) - ((b.g.home_rank || 400) + (b.g.away_rank || 400)));
+      return out;
+    }
+
+    function updateNearBarStatus(todayCount, tmrwCount) {
+      if (locating) {
+        nearStatus.innerHTML = `<span class="near-status-text">Detecting your location...</span>`;
+        return;
+      }
+      if (nearStatusMsg) {
+        nearStatus.innerHTML = `<span class="${nearStatusError ? "near-status-err" : "near-status-text"}">${esc(nearStatusMsg)}</span>`;
+        return;
+      }
+      if (state.nearMe.lat != null && state.nearMe.lon != null) {
+        const rad = Number(state.nearMe.radius);
+        const radTxt = rad > 0 ? `within ${rad} mi` : "sorted by distance";
+        nearStatus.innerHTML = `<span class="near-status-text">Showing <strong>${todayCount}</strong> game${todayCount === 1 ? "" : "s"} today ${radTxt} of <strong>${esc(state.nearMe.label || "your location")}</strong>${tmrwCount != null ? ` · ${tmrwCount} tomorrow` : ""}</span>`;
+      } else {
+        nearStatus.innerHTML = `<span class="near-status-text">Click <strong>Use My Location</strong> or enter a ZIP code / City, State to find nearby games.</span>`;
+      }
+    }
+
+    async function drawToday(mode) {
+      activeMode = mode;
+      nearBar.style.display = mode === "near" ? "" : "none";
+
+      if (mode === "near") {
+        // Ensure schoolMeta is available as a fallback if daily.json omits coords on any game
+        const needsFallback = [...up, ...fin, ...tmrw].some((g) => g.lat == null || g.lon == null);
+        const schoolMeta = needsFallback ? await getSchoolMeta() : state.schoolMeta;
+
+        if (state.nearMe.lat == null || state.nearMe.lon == null) {
+          updateNearBarStatus(0, null);
+          $("#today-content").innerHTML = locating
+            ? `<div class="card empty-state">Detecting your location to find nearby college basketball games...</div>`
+            : `<div class="card empty-state">Share your browser location or enter a ZIP code / City, State above to see games near you.</div>`;
+          $("#tomorrow-section").innerHTML = "";
+          return;
+        }
+
+        const rad = Number(state.nearMe.radius);
+        const allUpNear = annotateWithDist(up, schoolMeta);
+        const allFinNear = annotateWithDist(fin, schoolMeta);
+        const allTmrwNear = annotateWithDist(tmrw, schoolMeta);
+
+        const filtUp = rad > 0 ? allUpNear.filter((x) => x.dist <= rad) : allUpNear;
+        const filtFin = rad > 0 ? allFinNear.filter((x) => x.dist <= rad) : allFinNear;
+        const filtTmrw = rad > 0 ? allTmrwNear.filter((x) => x.dist <= rad) : allTmrwNear;
+
+        updateNearBarStatus(filtUp.length + filtFin.length, filtTmrw.length);
+
+        let html = "";
+        if (filtUp.length) {
+          html += `<div class="games-grid">${filtUp.map((x) => renderGameCardUpcoming(x.g, s, x.dist)).join("")}</div>`;
+        }
+        if (filtFin.length) {
+          html += `<h3 class="section-title" style="margin-top:22px">Completed Today Near You (${filtFin.length})</h3>
+                   <div class="games-grid">${filtFin.map((x) => renderGameCardFinal(x.g, s, x.dist)).join("")}</div>`;
+        }
+        if (!html) {
+          const allTodayNear = [...allUpNear, ...allFinNear].sort((a, b) => a.dist - b.dist);
+          const closest = allTodayNear[0];
+          const nextRad = rad > 0 && rad < 250 ? 250 : (rad > 0 && rad < 500 ? 500 : 0);
+          html = `<div class="card empty-state">
+            <div>No games within <strong>${rad} miles</strong> of <strong>${esc(state.nearMe.label || "your location")}</strong> on ${fmtDateShort(d.today_date)}.</div>
+            ${
+              closest
+                ? `<div style="margin-top:8px;font-size:.86rem">Closest game today: <strong>${esc(closest.g.away)} at ${esc(closest.g.home)}</strong> (${fmtDistance(closest.dist)} away${closest.g.location || closest.g.loc ? ` · ${esc(closest.g.location || closest.g.loc)}` : ""})</div>`
+                : ""
+            }
+            <div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+              ${nextRad > 0 ? `<button class="btn" type="button" data-expand-radius="${nextRad}">Expand to ${nextRad} mi</button>` : ""}
+              <button class="btn btn-secondary" type="button" data-expand-radius="0">Show All Sorted by Distance</button>
+            </div>
+          </div>`;
+        }
+        $("#today-content").innerHTML = html;
+
+        // Wire empty-state expand buttons if rendered
+        document.querySelectorAll("[data-expand-radius]").forEach((eb) => {
+          eb.addEventListener("click", () => {
+            state.nearMe.radius = Number(eb.dataset.expandRadius);
+            nearRadiusSel.value = String(state.nearMe.radius);
+            saveNearMeState();
+            drawToday("near");
+          });
+        });
+
+        // Tomorrow's nearby slate
+        if (tmrw.length) {
+          const radLabel = rad > 0 ? `${filtTmrw.length} within ${rad} mi` : `${filtTmrw.length} games, closest first`;
+          $("#tomorrow-section").innerHTML = `
+            <h3 class="section-title" style="margin-top:28px">Tomorrow's Nearby Slate (${fmtDateShort(d.tomorrow_date)} · ${radLabel})</h3>
+            ${
+              filtTmrw.length
+                ? `<div class="games-grid">${filtTmrw.slice(0, 30).map((x) => renderGameCardUpcoming(x.g, s, x.dist)).join("")}</div>`
+                : `<div class="card empty-state">No games within ${rad} miles tomorrow (${fmtDateShort(d.tomorrow_date)}).</div>`
+            }
+          `;
+        } else {
+          $("#tomorrow-section").innerHTML = "";
+        }
+        return;
+      }
+
+      // Standard filters (All / Top 25 / Projected Close)
       const filtUp = up.filter((g) => {
         if (mode === "top25") return (g.home_rank && g.home_rank <= 25) || (g.away_rank && g.away_rank <= 25);
         if (mode === "close") return Math.abs(g.pred_margin) <= 4.0;
@@ -558,12 +899,111 @@
       }
       if (!html) html = `<div class="card empty-state">No games match this filter for ${fmtDateShort(d.today_date)}.</div>`;
       $("#today-content").innerHTML = html;
+
+      $("#tomorrow-section").innerHTML = tmrw.length
+        ? `<h3 class="section-title" style="margin-top:28px">Tomorrow's Slate (${fmtDateShort(d.tomorrow_date)} · ${tmrw.length} games)</h3>
+           <div class="games-grid">${tmrw.slice(0, 30).map((g) => renderGameCardUpcoming(g, s)).join("")}</div>`
+        : "";
     }
+
+    function requestBrowserLocation() {
+      if (!navigator.geolocation) {
+        nearStatusMsg = "Geolocation is not supported in this browser. Enter a ZIP code or City, State instead.";
+        nearStatusError = true;
+        drawToday("near");
+        nearInput.focus();
+        return;
+      }
+      locating = true;
+      nearStatusMsg = "";
+      nearStatusError = false;
+      nearGpsBtn.disabled = true;
+      drawToday("near");
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          locating = false;
+          nearGpsBtn.disabled = false;
+          state.nearMe.lat = pos.coords.latitude;
+          state.nearMe.lon = pos.coords.longitude;
+          state.nearMe.label = "your location";
+          state.nearMe.source = "gps";
+          nearStatusMsg = "";
+          nearStatusError = false;
+          saveNearMeState();
+          if (activeMode === "near") drawToday("near");
+        },
+        (err) => {
+          locating = false;
+          nearGpsBtn.disabled = false;
+          if (err && err.code === 1) {
+            nearStatusMsg = "Location permission was denied. Enter a ZIP code or City, State to find nearby games.";
+          } else if (err && err.code === 3) {
+            nearStatusMsg = "Location lookup timed out. Try again or enter a ZIP code or City, State.";
+          } else {
+            nearStatusMsg = "Could not determine your location automatically. Enter a ZIP code or City, State instead.";
+          }
+          nearStatusError = true;
+          if (activeMode === "near") {
+            drawToday("near");
+            nearInput.focus();
+          }
+        },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+      );
+    }
+
+    nearRadiusSel.addEventListener("change", () => {
+      state.nearMe.radius = Number(nearRadiusSel.value);
+      saveNearMeState();
+      if (activeMode === "near") drawToday("near");
+    });
+
+    nearGpsBtn.addEventListener("click", () => {
+      requestBrowserLocation();
+    });
+
+    $("#near-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = nearInput.value.trim();
+      if (!q) {
+        nearInput.focus();
+        return;
+      }
+      nearGoBtn.disabled = true;
+      nearStatusMsg = `Looking up "${q}"...`;
+      nearStatusError = false;
+      updateNearBarStatus(0, null);
+      const schoolMeta = await getSchoolMeta();
+      const found = await lookupManualLocation(q, schoolMeta);
+      nearGoBtn.disabled = false;
+      if (!found) {
+        nearStatusMsg = `Could not find "${q}". Try a 5-digit US ZIP code or "City, ST" (e.g. "Las Vegas, NV").`;
+        nearStatusError = true;
+        updateNearBarStatus(0, null);
+        return;
+      }
+      state.nearMe.lat = found.lat;
+      state.nearMe.lon = found.lon;
+      state.nearMe.label = found.label;
+      state.nearMe.source = "manual";
+      nearStatusMsg = "";
+      nearStatusError = false;
+      saveNearMeState();
+      drawToday("near");
+    });
 
     document.querySelectorAll("[data-tfilter]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        const mode = btn.dataset.tfilter;
         document.querySelectorAll("[data-tfilter]").forEach((b) => b.classList.toggle("active", b === btn));
-        drawToday(btn.dataset.tfilter);
+        if (mode === "near" && (state.nearMe.lat == null || state.nearMe.lon == null) && !locating) {
+          requestBrowserLocation();
+        } else {
+          nearStatusMsg = "";
+          nearStatusError = false;
+          drawToday(mode);
+        }
       });
     });
     drawToday("all");
@@ -578,7 +1018,7 @@
     const s = d.season;
     app.innerHTML = `
       <div class="toolbar">
-        <h2 class="section-title">Completed Games Recap (${fmtDateShort(d.yesterday_date)} · ${games.length} games)</h2>
+        <h2 class="section-title">Yesterday's Games (${fmtDateShort(d.yesterday_date)} · ${games.length} games)</h2>
         <div class="toolbar-group">
           <button class="pill-btn active" data-yfilter="all">All (${games.length})</button>
           <button class="pill-btn" data-yfilter="top25">Top 25</button>
@@ -613,11 +1053,12 @@
   async function renderTeam(seasonParam, teamParam) {
     setActiveNav("team");
     const season = Number(seasonParam) || state.currentSeason;
-    const [data, allMeta, allTourney, allCoachHist] = await Promise.all([
+    const [data, allMeta, allTourney, allCoachHist, draftData] = await Promise.all([
       getSeason(season),
       getSchoolMeta(),
       getTourneyHistory(),
       getCoachHistory(),
+      getNbaMockDraft(),
     ]);
     const decoded = decodeURIComponent(teamParam || "");
     const team =
@@ -741,21 +1182,29 @@
     const hasApr = recMo[4][0] + recMo[4][1] > 0;
 
     const enrollVal = meta.undergrad_enrollment || meta.enrollment || "";
-    const nilHtml = meta.nil_url
-      ? `<a href="${esc(meta.nil_url)}" target="_blank" rel="noopener"><strong>${esc(meta.nil_name || "NIL Collective")} ↗</strong></a>`
-      : (meta.nil_name ? `<strong>${esc(meta.nil_name)}</strong>` : "");
+    const schoolStatsParts = [
+      enrollVal ? `<strong>${esc(enrollVal)}</strong>` : "",
+      meta.endowment ? `<strong>${esc(meta.endowment)}</strong>` : "",
+    ].filter(Boolean);
+    const schoolStatsLbl = enrollVal && meta.endowment
+      ? "Enrollment · Endowment"
+      : (enrollVal ? "Undergrad Enrollment" : "Endowment");
+
+    const nilBudgetHtml = meta.nil_budget
+      ? `<a href="${meta.nil_source_url ? esc(meta.nil_source_url) : "#about/nil"}" ${meta.nil_source_url ? 'target="_blank" rel="noopener"' : ""} title="${esc(meta.nil_tier || "View NIL estimate methodology & sources")}"><strong>${esc(meta.nil_budget)}</strong></a>`
+      : "";
+    const nilCollectiveHtml = meta.nil_url
+      ? `<a href="${esc(meta.nil_url)}" target="_blank" rel="noopener">${esc(meta.nil_name || "Collective")} ↗</a>`
+      : (meta.nil_name ? `<span>${esc(meta.nil_name)}</span>` : "");
+    const nilCombined = [nilBudgetHtml, nilCollectiveHtml].filter(Boolean).join(`<span class="meta-sep"> · </span>`);
 
     const metaPills = [
-      arenaLabel ? `<div class="meta-item"><span class="meta-lbl">Arena</span><strong>${meta.arena ? venueLink(meta.arena, arenaLabel) : esc(arenaLabel)}</strong></div>` : "",
-      coachName ? `<div class="meta-item"><span class="meta-lbl">Head Coach</span>${coachLink(coachName)}</div>` : "",
-      enrollVal ? `<div class="meta-item"><span class="meta-lbl">Undergrad Enrollment</span><strong>${esc(enrollVal)}</strong></div>` : "",
-      meta.endowment ? `<div class="meta-item"><span class="meta-lbl">Endowment</span><strong>${esc(meta.endowment)}</strong></div>` : "",
-      meta.nil_budget
-        ? `<div class="meta-item"><span class="meta-lbl">${IS_WOMEN ? "Est. WBB NIL Budget" : "Est. MBB NIL Budget"}</span><strong>${esc(meta.nil_budget)}</strong> <span style="font-size:.74rem"><a href="${meta.nil_source_url ? esc(meta.nil_source_url) : "#about/nil"}" ${meta.nil_source_url ? 'target="_blank" rel="noopener"' : ""} title="${esc(meta.nil_tier || "View NIL estimate methodology & sources")}">${meta.nil_source_url ? "Source ↗" : "Sources &amp; Methodology"}</a></span></div>`
-        : "",
-      nilHtml ? `<div class="meta-item"><span class="meta-lbl">NIL Collective</span>${nilHtml}</div>` : "",
-      meta.uniform ? `<div class="meta-item"><span class="meta-lbl">Apparel Deal</span><a href="#apparel/${encodeURIComponent(meta.uniform)}"><strong>${esc(meta.uniform)}</strong></a></div>` : "",
-      meta.twitter ? `<div class="meta-item"><span class="meta-lbl">X / Twitter</span><a href="https://x.com/${encodeURIComponent(meta.twitter)}" target="_blank" rel="noopener"><strong>@${esc(meta.twitter)}</strong></a></div>` : "",
+      arenaLabel ? `<div class="meta-item"><span class="meta-lbl">Arena</span><div class="meta-val"><strong>${meta.arena ? venueLink(meta.arena, arenaLabel) : esc(arenaLabel)}</strong></div></div>` : "",
+      coachName ? `<div class="meta-item"><span class="meta-lbl">Head Coach</span><div class="meta-val">${coachLink(coachName)}</div></div>` : "",
+      schoolStatsParts.length ? `<div class="meta-item"><span class="meta-lbl">${schoolStatsLbl}</span><div class="meta-val">${schoolStatsParts.join(`<span class="meta-sep"> · </span>`)}</div></div>` : "",
+      nilCombined ? `<div class="meta-item"><span class="meta-lbl">${IS_WOMEN ? "Est. WBB NIL" : "Est. MBB NIL"}</span><div class="meta-val">${nilCombined}</div></div>` : "",
+      meta.uniform ? `<div class="meta-item"><span class="meta-lbl">Apparel</span><div class="meta-val"><a href="#apparel/${encodeURIComponent(meta.uniform)}"><strong>${esc(meta.uniform)}</strong></a></div></div>` : "",
+      meta.twitter ? `<div class="meta-item"><span class="meta-lbl">X</span><div class="meta-val"><a href="https://x.com/${encodeURIComponent(meta.twitter)}" target="_blank" rel="noopener"><strong>@${esc(meta.twitter)}</strong></a></div></div>` : "",
     ].filter(Boolean);
 
     const hasProj = team.proj_w != null && upcoming.length > 0;
@@ -767,18 +1216,24 @@
       : (data.players || [])
           .filter((p) => (p.team_id && p.team_id === team.team_id) || (p.team && p.team.toLowerCase() === team.team.toLowerCase()))
           .map((p) => ({ ...p, mpg: null, spg: null, bpg: null }));
+    const showDraftCol = Boolean(!IS_WOMEN && draftData && draftData.draft_year && Number(season) === Number(draftData.draft_year));
+    const teamProspectCount = showDraftCol
+      ? teamRoster.filter((p) => getPlayerDraftInfo(p, season, draftData, team.team_id)).length
+      : 0;
+    const rosterHasConf = teamRoster.some((p) => p.cgp > 0);
     const espnStatsUrl = `https://www.espn.com/${ESPN_SPORT_SLUG}/team/stats/_/id/${team.team_id}`;
 
     app.innerHTML = `
       <div class="toolbar" style="margin-bottom:12px">
         <div><a href="#rankings">← Back to ${season - 1}-${String(season).slice(-2)} Rankings</a></div>
         <div class="toolbar-group">
+          ${teamProspectCount ? `<a class="pill-btn pill-draft-jump" href="javascript:void(0)" id="jump-team-draft" style="text-decoration:none">${teamProspectCount} NBA Draft Prospect${teamProspectCount === 1 ? "" : "s"} ↓</a>` : ""}
           <a class="pill-btn" href="javascript:void(0)" id="jump-team-players" style="text-decoration:none">Player Stats ↓</a>
           <a class="pill-btn" href="#players" onclick="window._filterPlayersForTeam('${esc(team.team).replace(/'/g, "\\'")}')" style="text-decoration:none">Player WPA →</a>
           <a class="pill-btn" href="${espnStatsUrl}" target="_blank" rel="noopener" style="text-decoration:none">ESPN Team Stats ↗</a>
         </div>
       </div>
-      <div class="card hero-card">
+      <div class="card hero-card" style="margin-bottom:12px">
         <div style="display:flex;align-items:center;gap:16px">
           ${team.logo ? `<img class="team-logo-lg" src="${esc(team.logo)}" alt="">` : ""}
           <div>
@@ -804,11 +1259,14 @@
         </div>
       </div>
 
-      ${metaPills.length ? `<div class="card school-meta-bar" style="margin-bottom:16px">${metaPills.join("")}</div>` : ""}
+      ${metaPills.length ? `<div class="card school-meta-bar" style="margin-bottom:12px">${metaPills.join("")}</div>` : ""}
 
-      <div class="kpi-grid">
-        <div class="card kpi-card"><div class="kpi-label">Overall Record &amp; Projection</div><div class="kpi-value">${team.w}-${team.l}</div><div class="kpi-sub">${hasProj ? `Projected Final: <strong>${projOverallStr}</strong>` : "Season Complete"}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Conference Record &amp; Projection</div><div class="kpi-value">${team.cw}-${team.cl}</div><div class="kpi-sub">${hasProj ? `Projected Conf: <strong>${projConfStr}</strong>` : `${esc(team.conf)} Final`}</div></div>
+      <div class="kpi-grid" style="margin-bottom:14px">
+        <div class="card kpi-card">
+          <div class="kpi-label">Record &amp; Projection</div>
+          <div class="kpi-value">${team.w}-${team.l} <span style="font-size:.95rem;font-weight:700;color:var(--text-muted)">(${team.cw}-${team.cl} Conf)</span></div>
+          <div class="kpi-sub">${hasProj ? `Proj: <strong>${projOverallStr}</strong> · Conf <strong>${projConfStr}</strong>` : `${esc(team.conf)} Final`}</div>
+        </div>
         <div class="card kpi-card"><div class="kpi-label">Pace / Off-Def Efficiency</div><div class="kpi-value">${team.off_eff ? fmtDec(team.off_eff, 1) : fmtDec(team.pace, 1)}</div><div class="kpi-sub">${team.def_eff ? `Def Eff ${fmtDec(team.def_eff, 1)} · ` : ""}Pace ${fmtDec(team.pace, 1)} (#${team.pace_rank}) · eFG ${team.efg ? fmtPct(team.efg, 1) : "—"}</div></div>
         <a class="card kpi-card kpi-card-link" href="#travel/${season}/${team.team_id}" title="View full D1 travel leaderboard &amp; #1 leader">
           <div class="kpi-label">Distance Traveled</div>
@@ -929,6 +1387,7 @@
         <div class="toolbar" style="margin-bottom:10px">
           <h3 class="section-title" style="margin:0">${esc(team.team)} Player Stats (${season - 1}-${String(season).slice(-2)})</h3>
           <div class="toolbar-group">
+            ${teamRoster.length ? `<button id="team-roster-conf-btn" class="pill-btn" type="button" title="${rosterHasConf ? "Show stats from conference games only" : "No conference-game player stats recorded yet"}">Conference Games Only</button>` : ""}
             <a class="btn btn-secondary" href="#players" onclick="window._filterPlayersForTeam('${esc(team.team).replace(/'/g, "\\'")}')">Filter in Player WPA →</a>
             <a class="btn btn-secondary" href="${espnStatsUrl}" target="_blank" rel="noopener">Full ESPN Stats ↗</a>
           </div>
@@ -939,6 +1398,7 @@
                  <thead>
                    <tr>
                      <th data-rsort="name">Player</th>
+                     ${showDraftCol ? `<th data-rsort="draft_rank">NBA Draft</th>` : ""}
                      <th data-rsort="yr">Class</th>
                      <th data-rsort="pos">Pos</th>
                      <th data-rsort="gp" class="num">GP</th>
@@ -954,6 +1414,7 @@
                  <tbody id="team-roster-tbody"></tbody>
                </table>
              </div>
+             ${showDraftCol && teamProspectCount ? `<div style="font-size:.76rem;color:var(--text-muted);margin-top:8px">${draftData.draft_year} NBA Mock Draft consensus aggregated from ${esc((draftData.sources || []).map((x) => x.name).join(", "))}. Click any player for full profile &amp; site-by-site draft rankings.</div>` : ""}
              ${!(team.roster && team.roster.length) ? `<div style="font-size:.78rem;color:var(--text-muted);margin-top:8px">Showing top national WPA qualifiers for ${esc(team.team)} in this archive season. <a href="${espnStatsUrl}" target="_blank" rel="noopener">View full roster stats on ESPN ↗</a></div>` : ""}`
           : `<div class="empty-state">No per-player stats stored for ${esc(team.team)} in ${season - 1}-${String(season).slice(-2)}. <a href="${espnStatsUrl}" target="_blank" rel="noopener">View full roster &amp; player stats on ESPN ↗</a></div>`}
       </div>
@@ -1136,13 +1597,43 @@
         if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
       });
     }
+    const jumpDraft = $("#jump-team-draft");
+    if (jumpDraft) {
+      jumpDraft.addEventListener("click", () => {
+        const el = $("#team-players-card");
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
 
     if (teamRoster.length && $("#team-roster-tbody")) {
       let rSortKey = "ppg";
       let rSortDir = "desc";
+      let rConfOnly = false;
+      const confBtn = $("#team-roster-conf-btn");
       const drawRoster = () => {
-        const list = teamRoster.slice().sort((a, b) => {
-          const va = a[rSortKey], vb = b[rSortKey];
+        if (confBtn) confBtn.classList.toggle("active", rConfOnly);
+        const rows = teamRoster
+          .filter((p) => !rConfOnly || (p.cgp != null && p.cgp > 0))
+          .map((p) => {
+            const dInfo = showDraftCol ? getPlayerDraftInfo(p, season, draftData, team.team_id) : null;
+            return {
+              ...p,
+              _gp: rConfOnly ? p.cgp : p.gp,
+              _mpg: rConfOnly ? p.cmpg : p.mpg,
+              _ppg: rConfOnly ? p.cppg : p.ppg,
+              _rpg: rConfOnly ? p.crpg : p.rpg,
+              _apg: rConfOnly ? p.capg : p.apg,
+              _spg: rConfOnly ? p.cspg : p.spg,
+              _bpg: rConfOnly ? p.cbpg : p.bpg,
+              _wpa: rConfOnly ? p.cwpa : p.wpa,
+              _draft: dInfo,
+              _draft_rank: dInfo ? dInfo.rank : 999,
+            };
+          });
+        const keyMap = { gp: "_gp", mpg: "_mpg", ppg: "_ppg", rpg: "_rpg", apg: "_apg", spg: "_spg", bpg: "_bpg", wpa: "_wpa", draft_rank: "_draft_rank" };
+        const list = rows.sort((a, b) => {
+          const ak = keyMap[rSortKey] || rSortKey;
+          const va = a[ak], vb = b[ak];
           if (typeof va === "string" || typeof vb === "string") {
             return rSortDir === "asc"
               ? String(va || "").localeCompare(String(vb || ""))
@@ -1155,29 +1646,39 @@
           th.classList.remove("sort-asc", "sort-desc");
           if (th.dataset.rsort === rSortKey) th.classList.add(rSortDir === "asc" ? "sort-asc" : "sort-desc");
         });
-        $("#team-roster-tbody").innerHTML = list.map((p) => {
-          const wpaVal = p.wpa != null ? Number(p.wpa) : null;
-          const wpaCls = wpaVal == null ? "badge-neu" : wpaVal >= 0 ? "badge-pos" : "badge-neg";
-          return `<tr>
-            <td><strong>${esc(p.name)}</strong></td>
-            <td>${p.yr ? `<span class="badge ${String(p.yr).toUpperCase() === "FR" ? "badge-pos" : "badge-neu"}">${esc(p.yr)}</span>` : "—"}</td>
-            <td>${esc(p.pos || "—")}</td>
-            <td class="num">${p.gp != null ? p.gp : "—"}</td>
-            <td class="num">${p.mpg != null ? fmtDec(p.mpg, 1) : "—"}</td>
-            <td class="num"><strong>${p.ppg != null ? fmtDec(p.ppg, 1) : "—"}</strong></td>
-            <td class="num">${p.rpg != null ? fmtDec(p.rpg, 1) : "—"}</td>
-            <td class="num">${p.apg != null ? fmtDec(p.apg, 1) : "—"}</td>
-            <td class="num">${p.spg != null ? fmtDec(p.spg, 1) : "—"}</td>
-            <td class="num">${p.bpg != null ? fmtDec(p.bpg, 1) : "—"}</td>
-            <td class="num">${wpaVal != null ? `<span class="badge ${wpaCls}">${fmtSigned(wpaVal, 3)}</span>` : "—"}</td>
-          </tr>`;
-        }).join("");
+        const colSpan = showDraftCol ? 12 : 11;
+        $("#team-roster-tbody").innerHTML = list.length
+          ? list.map((p) => {
+              const wpaVal = p._wpa != null ? Number(p._wpa) : null;
+              const wpaCls = wpaVal == null ? "badge-neu" : wpaVal >= 0 ? "badge-pos" : "badge-neg";
+              return `<tr>
+                <td>${playerLink(p.name, p.pid, team.team_id, season)}</td>
+                ${showDraftCol ? `<td>${p._draft ? nbaDraftBadge(p._draft, draftData, true) : `<span style="color:var(--text-muted)">—</span>`}</td>` : ""}
+                <td>${p.yr ? `<span class="badge ${String(p.yr).toUpperCase() === "FR" ? "badge-pos" : "badge-neu"}">${esc(p.yr)}</span>` : "—"}</td>
+                <td>${esc(p.pos || "—")}</td>
+                <td class="num">${p._gp != null ? p._gp : "—"}</td>
+                <td class="num">${p._mpg != null ? fmtDec(p._mpg, 1) : "—"}</td>
+                <td class="num"><strong>${p._ppg != null ? fmtDec(p._ppg, 1) : "—"}</strong></td>
+                <td class="num">${p._rpg != null ? fmtDec(p._rpg, 1) : "—"}</td>
+                <td class="num">${p._apg != null ? fmtDec(p._apg, 1) : "—"}</td>
+                <td class="num">${p._spg != null ? fmtDec(p._spg, 1) : "—"}</td>
+                <td class="num">${p._bpg != null ? fmtDec(p._bpg, 1) : "—"}</td>
+                <td class="num">${wpaVal != null ? `<span class="badge ${wpaCls}">${fmtSigned(wpaVal, 3)}</span>` : "—"}</td>
+              </tr>`;
+            }).join("")
+          : `<tr><td colspan="${colSpan}" class="empty-state">No conference-game player stats recorded yet for ${esc(team.team)} in ${season - 1}-${String(season).slice(-2)}.</td></tr>`;
       };
+      if (confBtn) {
+        confBtn.addEventListener("click", () => {
+          rConfOnly = !rConfOnly;
+          drawRoster();
+        });
+      }
       document.querySelectorAll("#team-roster-table thead th[data-rsort]").forEach((th) => {
         th.addEventListener("click", () => {
           const k = th.dataset.rsort;
           if (rSortKey === k) rSortDir = rSortDir === "asc" ? "desc" : "asc";
-          else { rSortKey = k; rSortDir = k === "name" || k === "yr" || k === "pos" ? "asc" : "desc"; }
+          else { rSortKey = k; rSortDir = (k === "name" || k === "yr" || k === "pos" || k === "draft_rank") ? "asc" : "desc"; }
           drawRoster();
         });
       });
@@ -1647,7 +2148,10 @@
     setActiveNav("conferences");
     const season = Number(seasonParam) || state.currentSeason;
     const confName = decodeURIComponent(confParam || "");
-    const data = await getSeason(season);
+    const [data, draftData] = await Promise.all([
+      getSeason(season),
+      getNbaMockDraft(),
+    ]);
     const members = (data.teams || []).filter((t) => t.conf === confName);
     const cInfo = (data.conferences || []).find((c) => c.conf === confName);
 
@@ -1657,6 +2161,23 @@
     const nfoIds = new Set(pf.nextFourOut.map((t) => t.team_id));
     const confBids = pf.seeded.filter((t) => t.conf === confName);
     const confBubble = [...pf.firstFourOut, ...pf.nextFourOut].filter((t) => t.conf === confName);
+
+    // Build conference-wide player pool from member rosters (fallback to season players list for older archives)
+    const rosterPool = [];
+    for (const t of members) {
+      for (const rp of t.roster || []) {
+        rosterPool.push({
+          ...rp,
+          team: t.team,
+          team_id: t.team_id,
+          conf: confName,
+        });
+      }
+    }
+    const confPlayerPool = rosterPool.length
+      ? rosterPool
+      : (data.players || []).filter((p) => p.conf === confName);
+    const showDraftCol = Boolean(!IS_WOMEN && draftData && draftData.draft_year && Number(season) === Number(draftData.draft_year));
 
     $("#app").innerHTML = `
       <div style="margin-bottom:12px"><a href="#conferences">← All Conferences</a></div>
@@ -1676,7 +2197,7 @@
             : ""
         }
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap" style="margin-bottom:20px">
         <table class="data-table">
           <thead>
             <tr>
@@ -1716,35 +2237,217 @@
           </tbody>
         </table>
       </div>
+      ${
+        confPlayerPool.length
+          ? `<div class="card" id="conf-players-card">
+               <div class="toolbar" style="margin-bottom:10px">
+                 <h2 class="section-title" style="margin:0">${esc(confName)} Player WPA Leaderboard (${season - 1}-${String(season).slice(-2)})</h2>
+                 <div class="toolbar-group">
+                   <button id="cpl-conf-only-btn" class="pill-btn" type="button">Conference Games Only</button>
+                   <button id="cpl-fr-btn" class="pill-btn" type="button">Freshmen Only</button>
+                   ${showDraftCol ? `<button id="cpl-draft-btn" class="pill-btn" type="button">NBA Draft Prospects</button>` : ""}
+                   <select id="cpl-yr" class="select">
+                     <option value="">All Classes</option>
+                     <option value="FR">Freshmen (FR)</option>
+                     <option value="SO">Sophomores (SO)</option>
+                     <option value="JR">Juniors (JR)</option>
+                     <option value="SR">Seniors / Grad (SR)</option>
+                   </select>
+                   <input id="cpl-search" class="input" type="search" placeholder="Search player or team..." />
+                 </div>
+               </div>
+               <div class="table-wrap">
+                 <table class="data-table" id="conf-players-table">
+                   <thead>
+                     <tr>
+                       <th>Rk</th>
+                       <th data-csort="name">Player</th>
+                       ${showDraftCol ? `<th data-csort="draft_rank">NBA Draft</th>` : ""}
+                       <th data-csort="team">Team</th>
+                       <th data-csort="yr">Class</th>
+                       <th data-csort="pos">Pos</th>
+                       <th data-csort="gp" class="num">GP</th>
+                       <th data-csort="ppg" class="num">PPG</th>
+                       <th data-csort="rpg" class="num">RPG</th>
+                       <th data-csort="apg" class="num">APG</th>
+                       <th data-csort="wpa" class="num">Total WPA</th>
+                     </tr>
+                   </thead>
+                   <tbody id="conf-players-tbody"></tbody>
+                 </table>
+               </div>
+               <div id="conf-players-foot" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:.8rem;color:var(--text-muted)"></div>
+             </div>`
+          : ""
+      }
     `;
+
+    if (confPlayerPool.length && $("#conf-players-tbody")) {
+      let cConfOnly = false;
+      let cYr = "";
+      let cDraftOnly = false;
+      let cSearch = "";
+      let cSortKey = "wpa";
+      let cSortDir = "desc";
+      let cShowAll = false;
+
+      const drawConfPlayers = () => {
+        $("#cpl-conf-only-btn").classList.toggle("active", cConfOnly);
+        $("#cpl-fr-btn").classList.toggle("active", cYr === "FR");
+        $("#cpl-yr").value = cYr;
+        const draftBtn = $("#cpl-draft-btn");
+        if (draftBtn) draftBtn.classList.toggle("active", cDraftOnly);
+
+        const q = cSearch.trim().toLowerCase();
+        const rows = [];
+        for (const p of confPlayerPool) {
+          if (cConfOnly && !(p.cgp > 0)) continue;
+          const dInfo = showDraftCol ? getPlayerDraftInfo(p, season, draftData, p.team_id) : null;
+          if (cDraftOnly && !dInfo) continue;
+          if (cYr && normYrCode(p.yr) !== cYr) continue;
+          if (q && !(p.name || "").toLowerCase().includes(q) && !(p.team || "").toLowerCase().includes(q)) continue;
+          rows.push({
+            ...p,
+            _gp: cConfOnly ? p.cgp : p.gp,
+            _ppg: cConfOnly ? p.cppg : p.ppg,
+            _rpg: cConfOnly ? p.crpg : p.rpg,
+            _apg: cConfOnly ? p.capg : p.apg,
+            _wpa: cConfOnly ? p.cwpa : p.wpa,
+            _draft: dInfo,
+            _draft_rank: dInfo ? dInfo.rank : 999,
+          });
+        }
+        const keyMap = { gp: "_gp", ppg: "_ppg", rpg: "_rpg", apg: "_apg", wpa: "_wpa", draft_rank: "_draft_rank" };
+        rows.sort((a, b) => {
+          const ak = keyMap[cSortKey] || cSortKey;
+          const va = a[ak], vb = b[ak];
+          if (typeof va === "string" || typeof vb === "string") {
+            return cSortDir === "asc"
+              ? String(va || "").localeCompare(String(vb || ""))
+              : String(vb || "").localeCompare(String(va || ""));
+          }
+          const diff = (va != null ? Number(va) : -999) - (vb != null ? Number(vb) : -999);
+          return cSortDir === "asc" ? diff : -diff;
+        });
+
+        document.querySelectorAll("#conf-players-table thead th[data-csort]").forEach((th) => {
+          th.classList.remove("sort-asc", "sort-desc");
+          if (th.dataset.csort === cSortKey) th.classList.add(cSortDir === "asc" ? "sort-asc" : "sort-desc");
+        });
+
+        const limit = cShowAll ? rows.length : 40;
+        const shown = rows.slice(0, limit);
+        const colSpan = showDraftCol ? 11 : 10;
+        $("#conf-players-tbody").innerHTML = shown.length
+          ? shown.map((p, idx) => {
+              const yrCode = normYrCode(p.yr);
+              const wpaVal = p._wpa != null ? Number(p._wpa) : null;
+              const wpaCls = wpaVal == null ? "badge-neu" : wpaVal >= 0 ? "badge-pos" : "badge-neg";
+              const teamIdParam = p.team_id || encodeURIComponent(p.team);
+              return `<tr>
+                <td class="rank-num">${idx + 1}</td>
+                <td>${playerLink(p.name, p.pid, p.team_id, season)}</td>
+                ${showDraftCol ? `<td>${p._draft ? nbaDraftBadge(p._draft, draftData, true) : `<span style="color:var(--text-muted)">—</span>`}</td>` : ""}
+                <td><a href="#team/${season}/${teamIdParam}">${esc(p.team)}</a></td>
+                <td>${yrCode ? `<span class="badge ${yrCode === "FR" ? "badge-pos" : "badge-neu"}">${esc(yrCode)}</span>` : "—"}</td>
+                <td>${esc(p.pos || "—")}</td>
+                <td class="num">${p._gp != null ? p._gp : "—"}</td>
+                <td class="num">${p._ppg != null ? fmtDec(p._ppg, 1) : "—"}</td>
+                <td class="num">${p._rpg != null ? fmtDec(p._rpg, 1) : "—"}</td>
+                <td class="num">${p._apg != null ? fmtDec(p._apg, 1) : "—"}</td>
+                <td class="num">${wpaVal != null ? `<span class="badge ${wpaCls}">${fmtSigned(wpaVal, 3)}</span>` : "—"}</td>
+              </tr>`;
+            }).join("")
+          : `<tr><td colspan="${colSpan}" class="empty-state">${
+              cConfOnly
+                ? `No conference-game player WPA stats recorded yet for ${esc(confName)} in ${season - 1}-${String(season).slice(-2)}.`
+                : `No players found matching these filters.`
+            }</td></tr>`;
+
+        const foot = $("#conf-players-foot");
+        foot.innerHTML = `
+          <span>Showing ${shown.length} of ${rows.length} ${esc(confName)} player${rows.length === 1 ? "" : "s"}${cConfOnly ? " (Conference Games Only)" : ""}</span>
+          ${rows.length > 40 ? `<button class="btn btn-secondary" type="button" id="cpl-toggle-all" style="padding:4px 10px;font-size:.78rem">${cShowAll ? "Show Top 40" : `Show All (${rows.length})`}</button>` : ""}
+        `;
+        const togBtn = $("#cpl-toggle-all");
+        if (togBtn) {
+          togBtn.addEventListener("click", () => {
+            cShowAll = !cShowAll;
+            drawConfPlayers();
+          });
+        }
+      };
+
+      $("#cpl-conf-only-btn").addEventListener("click", () => { cConfOnly = !cConfOnly; drawConfPlayers(); });
+      $("#cpl-fr-btn").addEventListener("click", () => { cYr = cYr === "FR" ? "" : "FR"; drawConfPlayers(); });
+      $("#cpl-yr").addEventListener("change", (e) => { cYr = e.target.value; drawConfPlayers(); });
+      $("#cpl-search").addEventListener("input", (e) => { cSearch = e.target.value; drawConfPlayers(); });
+      const draftBtn = $("#cpl-draft-btn");
+      if (draftBtn) draftBtn.addEventListener("click", () => { cDraftOnly = !cDraftOnly; drawConfPlayers(); });
+      document.querySelectorAll("#conf-players-table thead th[data-csort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const k = th.dataset.csort;
+          if (cSortKey === k) cSortDir = cSortDir === "asc" ? "desc" : "asc";
+          else { cSortKey = k; cSortDir = (k === "name" || k === "team" || k === "yr" || k === "pos" || k === "draft_rank") ? "asc" : "desc"; }
+          drawConfPlayers();
+        });
+      });
+      drawConfPlayers();
+    }
   }
 
   async function renderPlayers() {
     setActiveNav("players");
     const season = state.currentSeason;
-    const data = await getSeason(season);
-    const players = data.players || [];
-    const confs = [...new Set(players.map((p) => p.conf).filter(Boolean))].sort();
+    const [data, draftData] = await Promise.all([
+      getSeason(season),
+      getNbaMockDraft(),
+    ]);
+    const allPlayers = data.players || [];
 
-    if (!players.length) {
+    if (!allPlayers.length) {
       $("#app").innerHTML = `<div class="card empty-state">Player Win Probability Added (WPA) data begins in the 2015-16 season. Switch to 2016–${state.manifest.current_season} above!</div>`;
       return;
     }
 
-    const normYr = (v) => {
-      const s = String(v || "").trim().toUpperCase();
-      if (s === "FR" || s === "FRESHMAN") return "FR";
-      if (s === "SO" || s === "SOPHOMORE") return "SO";
-      if (s === "JR" || s === "JUNIOR") return "JR";
-      if (s === "SR" || s === "SENIOR" || s === "GR" || s === "GRAD") return "SR";
-      return s;
-    };
+    // Build Conference-Games-Only player pool (prefer precomputed data.conf_players, fallback to team rosters)
+    let confPlayers = data.conf_players || [];
+    if (!confPlayers.length) {
+      const derived = [];
+      for (const t of data.teams || []) {
+        for (const rp of t.roster || []) {
+          if (rp.cgp > 0) {
+            derived.push({
+              name: rp.name,
+              team: t.team,
+              team_id: t.team_id,
+              conf: t.conf,
+              yr: rp.yr,
+              pos: rp.pos,
+              pid: rp.pid,
+              gp: rp.cgp,
+              ppg: rp.cppg,
+              rpg: rp.crpg,
+              apg: rp.capg,
+              wpa: rp.cwpa,
+            });
+          }
+        }
+      }
+      derived.sort((a, b) => (b.wpa || 0) - (a.wpa || 0));
+      confPlayers = derived.slice(0, 400).map((p, idx) => ({ ...p, rank: idx + 1 }));
+    }
+
+    const confs = [...new Set([...allPlayers, ...confPlayers].map((p) => p.conf).filter(Boolean))].sort();
+    const showDraftCol = Boolean(!IS_WOMEN && draftData && draftData.draft_year && Number(season) === Number(draftData.draft_year));
 
     $("#app").innerHTML = `
       <div class="toolbar">
-        <h2 class="section-title">${season - 1}-${String(season).slice(-2)} Player Win Probability Added (WPA) Leaders</h2>
+        <h2 class="section-title" id="players-heading">${season - 1}-${String(season).slice(-2)} Player Win Probability Added (WPA) Leaders</h2>
         <div class="toolbar-group">
+          <button id="pl-conf-only-btn" class="pill-btn ${state.playerFilter.confOnly ? "active" : ""}" type="button">Conference Games Only</button>
           <button id="pl-fr-btn" class="pill-btn ${state.playerFilter.yr === "FR" ? "active" : ""}" type="button">Freshmen Only</button>
+          ${showDraftCol ? `<button id="pl-draft-btn" class="pill-btn ${state.playerFilter.draftOnly ? "active" : ""}" type="button">NBA Draft Prospects</button>` : ""}
           <select id="pl-yr" class="select">
             <option value="">All Classes</option>
             <option value="FR" ${state.playerFilter.yr === "FR" ? "selected" : ""}>Freshmen (FR)</option>
@@ -1759,13 +2462,24 @@
           <input id="pl-search" class="input" type="search" placeholder="Search player or team..." value="${esc(state.playerFilter.search)}" />
         </div>
       </div>
+      ${
+        showDraftCol
+          ? `<div class="draft-legend-bar">
+               <span><strong>${draftData.draft_year} NBA Mock Draft Consensus</strong> (${esc((draftData.sources || []).map((x) => x.name).join(" · "))}):</span>
+               <span class="badge badge-draft-top5">Top Pick (#1–5)</span>
+               <span class="badge badge-draft-lottery">Lottery (#6–14)</span>
+               <span class="badge badge-draft-first">1st Rd (#15–30)</span>
+               <span class="badge badge-draft-second">2nd Rd (#31–60)</span>
+             </div>`
+          : ""
+      }
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr>
-              <th>Rk</th><th>Player</th><th>Team</th><th>Conf</th><th>Class</th><th>Pos</th>
+              <th>Rk</th><th>Player</th>${showDraftCol ? `<th>NBA Draft</th>` : ""}<th>Team</th><th>Conf</th><th>Class</th><th>Pos</th>
               <th class="num">GP</th><th class="num">PPG</th><th class="num">RPG</th><th class="num">APG</th>
-              <th class="num">Total WPA</th>
+              <th class="num" id="pl-wpa-th">Total WPA</th>
             </tr>
           </thead>
           <tbody id="players-tbody"></tbody>
@@ -1777,22 +2491,58 @@
       const q = state.playerFilter.search.trim().toLowerCase();
       const cf = state.playerFilter.conf;
       const yf = state.playerFilter.yr;
+      const confOnly = Boolean(state.playerFilter.confOnly);
+      const draftOnly = showDraftCol && Boolean(state.playerFilter.draftOnly);
+
+      $("#pl-conf-only-btn").classList.toggle("active", confOnly);
       $("#pl-fr-btn").classList.toggle("active", yf === "FR");
       $("#pl-yr").value = yf;
-      const list = players.filter((p) => {
+      const draftBtn = $("#pl-draft-btn");
+      if (draftBtn) draftBtn.classList.toggle("active", draftOnly);
+
+      $("#players-heading").textContent = `${season - 1}-${String(season).slice(-2)} Player WPA Leaders${confOnly ? " (Conference Games Only)" : ""}`;
+      $("#pl-wpa-th").textContent = confOnly ? "Conf WPA" : "Total WPA";
+
+      // If user filters to NBA Draft prospects, search full rosters too so injured/lower-WPA prospects still appear!
+      let pool = confOnly ? confPlayers : allPlayers;
+      if (draftOnly && !confOnly) {
+        const seenPids = new Set(pool.map((p) => String(p.pid || p.name)));
+        const extra = [];
+        for (const t of data.teams || []) {
+          for (const rp of t.roster || []) {
+            if (seenPids.has(String(rp.pid || rp.name))) continue;
+            if (getPlayerDraftInfo(rp, season, draftData, t.team_id)) {
+              extra.push({ ...rp, team: t.team, team_id: t.team_id, conf: t.conf, rank: null });
+            }
+          }
+        }
+        if (extra.length) {
+          pool = [...pool, ...extra].sort((a, b) => (b.wpa || 0) - (a.wpa || 0));
+        }
+      }
+
+      const list = pool.filter((p) => {
         if (q && !p.name.toLowerCase().includes(q) && !p.team.toLowerCase().includes(q)) return false;
         if (cf && p.conf !== cf) return false;
-        if (yf && normYr(p.yr) !== yf) return false;
+        if (yf && normYrCode(p.yr) !== yf) return false;
+        if (draftOnly && !getPlayerDraftInfo(p, season, draftData, p.team_id)) return false;
         return true;
       });
+      const colSpan = showDraftCol ? 12 : 11;
       $("#players-tbody").innerHTML = list
         .map((p, idx) => {
-          const yrCode = normYr(p.yr);
-          const rkDisplay = yf || cf || q ? `${idx + 1} <span class="sub-rank">(#${p.rank})</span>` : `${p.rank}`;
+          const yrCode = normYrCode(p.yr);
+          const rkDisplay = (yf || cf || q || draftOnly)
+            ? `${idx + 1}${p.rank ? ` <span class="sub-rank">(#${p.rank})</span>` : ""}`
+            : `${p.rank || idx + 1}`;
           const teamIdParam = p.team_id || encodeURIComponent(p.team);
+          const dInfo = showDraftCol ? getPlayerDraftInfo(p, season, draftData, p.team_id) : null;
+          const wpaVal = p.wpa != null ? Number(p.wpa) : null;
+          const wpaCls = wpaVal == null ? "badge-neu" : wpaVal >= 0 ? "badge-pos" : "badge-neg";
           return `<tr>
             <td class="rank-num">${rkDisplay}</td>
-            <td><strong>${esc(p.name)}</strong></td>
+            <td>${playerLink(p.name, p.pid, p.team_id, season)}</td>
+            ${showDraftCol ? `<td>${dInfo ? nbaDraftBadge(dInfo, draftData, true) : `<span style="color:var(--text-muted)">—</span>`}</td>` : ""}
             <td><a href="#team/${season}/${teamIdParam}">${esc(p.team)}</a></td>
             <td>${confLink(p.conf, season)}</td>
             <td>${yrCode ? `<span class="badge ${yrCode === "FR" ? "badge-pos" : "badge-neu"}">${esc(yrCode)}</span>` : "—"}</td>
@@ -1801,19 +2551,255 @@
             <td class="num">${p.ppg != null ? fmtDec(p.ppg, 1) : "—"}</td>
             <td class="num">${p.rpg != null ? fmtDec(p.rpg, 1) : "—"}</td>
             <td class="num">${p.apg != null ? fmtDec(p.apg, 1) : "—"}</td>
-            <td class="num"><span class="badge badge-pos">${fmtSigned(p.wpa, 3)}</span></td>
+            <td class="num">${wpaVal != null ? `<span class="badge ${wpaCls}">${fmtSigned(wpaVal, 3)}</span>` : "—"}</td>
           </tr>`;
         })
-        .join("") || `<tr><td colspan="11" class="empty-state">No players found matching these filters.</td></tr>`;
+        .join("") || `<tr><td colspan="${colSpan}" class="empty-state">${
+          confOnly && !confPlayers.length
+            ? `No conference-game Player WPA stats recorded yet for ${season - 1}-${String(season).slice(-2)}. Toggle off "Conference Games Only" to view full-season leaders.`
+            : `No players found matching these filters.`
+        }</td></tr>`;
     }
     $("#pl-search").addEventListener("input", (e) => { state.playerFilter.search = e.target.value; draw(); });
     $("#pl-conf").addEventListener("change", (e) => { state.playerFilter.conf = e.target.value; draw(); });
     $("#pl-yr").addEventListener("change", (e) => { state.playerFilter.yr = e.target.value; draw(); });
+    $("#pl-conf-only-btn").addEventListener("click", () => {
+      state.playerFilter.confOnly = !state.playerFilter.confOnly;
+      draw();
+    });
     $("#pl-fr-btn").addEventListener("click", () => {
       state.playerFilter.yr = state.playerFilter.yr === "FR" ? "" : "FR";
       draw();
     });
+    const draftBtn = $("#pl-draft-btn");
+    if (draftBtn) {
+      draftBtn.addEventListener("click", () => {
+        state.playerFilter.draftOnly = !state.playerFilter.draftOnly;
+        draw();
+      });
+    }
     draw();
+  }
+
+  async function renderPlayerDetail(seasonParam, teamParam, playerParam) {
+    setActiveNav("players");
+    const season = Number(seasonParam) || state.currentSeason;
+    const [data, draftData] = await Promise.all([
+      getSeason(season),
+      getNbaMockDraft(),
+    ]);
+    const tDecoded = decodeURIComponent(teamParam || "");
+    const pDecoded = decodeURIComponent(playerParam || "");
+
+    let team = (data.teams || []).find((t) => String(t.team_id) === tDecoded) || null;
+    let player = null;
+
+    if (team && team.roster) {
+      player =
+        team.roster.find((p) => String(p.pid) === pDecoded) ||
+        team.roster.find((p) => (p.name || "").toLowerCase() === pDecoded.toLowerCase());
+    }
+    if (!player) {
+      for (const t of data.teams || []) {
+        const hit = (t.roster || []).find(
+          (p) => String(p.pid) === pDecoded || (p.name || "").toLowerCase() === pDecoded.toLowerCase()
+        );
+        if (hit) {
+          team = t;
+          player = hit;
+          break;
+        }
+      }
+    }
+    if (!player) {
+      const hitP = (data.players || []).find(
+        (p) => String(p.pid) === pDecoded || (p.name || "").toLowerCase() === pDecoded.toLowerCase()
+      );
+      if (hitP) {
+        player = hitP;
+        team = (data.teams || []).find((t) => t.team_id === hitP.team_id || t.team === hitP.team) || null;
+      }
+    }
+
+    const app = $("#app");
+    if (!player) {
+      app.innerHTML = `<div class="card empty-state">Player not found in Season ${season}. <a href="#players">Back to Player WPA Leaders</a></div>`;
+      return;
+    }
+
+    const teamId = team ? team.team_id : player.team_id;
+    const teamName = team ? team.team : (player.team || "");
+    const confName = team ? team.conf : (player.conf || "");
+    const yrCode = normYrCode(player.yr);
+    const natEntry = (data.players || []).find((p) => (player.pid && p.pid === player.pid) || (p.name === player.name && p.team_id === teamId));
+    const confEntry = (data.conf_players || []).find((p) => (player.pid && p.pid === player.pid) || (p.name === player.name && p.team_id === teamId));
+    const draftInfo = getPlayerDraftInfo(player, season, draftData, teamId);
+    const espnPlayerUrl = player.pid ? `https://www.espn.com/${ESPN_SPORT_SLUG}/player/_/id/${player.pid}` : "";
+
+    // Compute conference WPA rank among all conference players
+    let confWpaRank = null;
+    let confPoolCount = 0;
+    if (confName) {
+      const confMembers = (data.teams || []).filter((t) => t.conf === confName);
+      const allConfPl = [];
+      for (const cm of confMembers) {
+        for (const rp of cm.roster || []) {
+          allConfPl.push({ ...rp, team_id: cm.team_id });
+        }
+      }
+      allConfPl.sort((a, b) => (b.wpa || 0) - (a.wpa || 0));
+      confPoolCount = allConfPl.length;
+      const idx = allConfPl.findIndex((p) => (player.pid && p.pid === player.pid) || (p.name === player.name && p.team_id === teamId));
+      if (idx >= 0) confWpaRank = idx + 1;
+    }
+
+    const sources = (draftData && draftData.sources) || [];
+    const draftCardHtml = draftInfo
+      ? `<div class="card draft-profile-card" style="margin-bottom:18px">
+           <div class="toolbar" style="margin-bottom:10px">
+             <h3 class="section-title" style="margin:0">${draftData.draft_year} NBA Mock Draft Projection ${nbaDraftBadge(draftInfo, draftData, false)}</h3>
+             <span style="font-size:.78rem;color:var(--text-muted)">${draftData.updated_at ? `Updated ${fmtDateShort(draftData.updated_at.slice(0, 10))}` : ""} · Aggregated across ${sources.length} draft sites</span>
+           </div>
+           <div class="resume-pills" style="margin-bottom:14px">
+             <div class="resume-pill"><span class="meta-lbl">Consensus Pick</span><strong style="color:var(--accent)">#${draftInfo.rank}</strong></div>
+             <div class="resume-pill"><span class="meta-lbl">Projected Tier</span><strong>${esc(draftInfo.tier_label)}</strong></div>
+             <div class="resume-pill"><span class="meta-lbl">Avg Site Rank</span><strong>${fmtDec(draftInfo.avg_rank, 1)}</strong></div>
+             <div class="resume-pill"><span class="meta-lbl">High / Low</span><strong>#${draftInfo.high} / #${draftInfo.low}</strong></div>
+             <div class="resume-pill"><span class="meta-lbl">Ranked On</span><strong>${draftInfo.num_sources} of ${sources.length} sites</strong></div>
+           </div>
+           <div class="table-wrap">
+             <table class="data-table">
+               <thead><tr><th>Mock Draft / Big Board Source</th><th class="num">Projected Pick</th><th>Projected Round</th><th>Link</th></tr></thead>
+               <tbody>
+                 ${sources.map((src) => {
+                   const rk = draftInfo.ranks && draftInfo.ranks[src.id];
+                   const rd = rk == null ? "Outside Top 60" : rk <= 5 ? "Top 5" : rk <= 14 ? "Lottery (1st Rd)" : rk <= 30 ? "1st Round" : "2nd Round";
+                   return `<tr>
+                     <td><strong>${esc(src.name)}</strong></td>
+                     <td class="num">${rk != null ? `<strong>#${rk}</strong>` : `<span style="color:var(--text-muted)">Unranked</span>`}</td>
+                     <td>${esc(rd)}</td>
+                     <td><a href="${esc(src.url)}" target="_blank" rel="noopener">View Board ↗</a></td>
+                   </tr>`;
+                 }).join("")}
+               </tbody>
+             </table>
+           </div>
+         </div>`
+      : "";
+
+    const hasConfSplit = player.cgp != null && player.cgp > 0;
+    const teammates = (team && team.roster ? team.roster : [])
+      .filter((rp) => rp.pid !== player.pid && rp.name !== player.name)
+      .slice(0, 10);
+
+    app.innerHTML = `
+      <div class="toolbar" style="margin-bottom:12px">
+        <div>
+          ${team ? `<a href="#team/${season}/${team.team_id}">← ${esc(team.team)}</a> · ` : ""}
+          ${confName ? `${confLink(confName, season)} · ` : ""}
+          <a href="#players">Player WPA Leaders</a>
+        </div>
+        ${espnPlayerUrl ? `<a class="pill-btn" href="${espnPlayerUrl}" target="_blank" rel="noopener" style="text-decoration:none">ESPN Player Page ↗</a>` : ""}
+      </div>
+
+      <div class="card hero-card">
+        <div style="display:flex;align-items:center;gap:14px">
+          ${team && team.logo ? `<img class="team-logo-lg" src="${esc(team.logo)}" alt="">` : ""}
+          <div>
+            <h1 style="margin:0;font-size:1.7rem;display:flex;align-items:center;flex-wrap:wrap;gap:10px">
+              ${esc(player.name)}
+              ${draftInfo ? nbaDraftBadge(draftInfo, draftData, false) : ""}
+            </h1>
+            <div style="color:var(--text-muted);margin-top:4px">
+              ${team ? `<a href="#team/${season}/${team.team_id}"><strong>${esc(teamName)}</strong></a>` : esc(teamName)}
+              ${confName ? ` · ${confLink(confName, season)}` : ""}
+              ${yrCode ? ` · <span class="badge ${yrCode === "FR" ? "badge-pos" : "badge-neu"}">${esc(yrCode)}</span>` : ""}
+              ${player.pos ? ` · ${esc(player.pos)}` : ""}
+              · ${season - 1}-${String(season).slice(-2)} Season
+            </div>
+          </div>
+        </div>
+        <div class="toolbar-group">
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">PPG</div><div class="kpi-value" style="font-size:1.25rem">${player.ppg != null ? fmtDec(player.ppg, 1) : "—"}</div>
+          </div>
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">RPG</div><div class="kpi-value" style="font-size:1.25rem">${player.rpg != null ? fmtDec(player.rpg, 1) : "—"}</div>
+          </div>
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">APG</div><div class="kpi-value" style="font-size:1.25rem">${player.apg != null ? fmtDec(player.apg, 1) : "—"}</div>
+          </div>
+          <div class="kpi-card" style="padding:6px 14px;border-left:1px solid var(--border)">
+            <div class="kpi-label">Total WPA</div>
+            <div class="kpi-value" style="font-size:1.25rem;color:${(player.wpa || 0) >= 0 ? "var(--green)" : "var(--red)"}">${fmtSigned(player.wpa, 3)}</div>
+            <div class="kpi-sub">${natEntry ? `Nat #${natEntry.rank}` : ""}${natEntry && confWpaRank ? " · " : ""}${confWpaRank ? `${esc(confName)} #${confWpaRank}/${confPoolCount}` : ""}</div>
+          </div>
+        </div>
+      </div>
+
+      ${draftCardHtml}
+
+      <div class="card" style="margin-bottom:18px">
+        <h3 class="section-title">Season Stats &amp; Conference Play Split (${season - 1}-${String(season).slice(-2)})</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Split</th><th class="num">GP</th><th class="num">MPG</th><th class="num">PPG</th>
+                <th class="num">RPG</th><th class="num">APG</th><th class="num">SPG</th>
+                <th class="num">BPG</th><th class="num">WPA</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>All Games</strong></td>
+                <td class="num">${player.gp != null ? player.gp : "—"}</td>
+                <td class="num">${player.mpg != null ? fmtDec(player.mpg, 1) : "—"}</td>
+                <td class="num"><strong>${player.ppg != null ? fmtDec(player.ppg, 1) : "—"}</strong></td>
+                <td class="num">${player.rpg != null ? fmtDec(player.rpg, 1) : "—"}</td>
+                <td class="num">${player.apg != null ? fmtDec(player.apg, 1) : "—"}</td>
+                <td class="num">${player.spg != null ? fmtDec(player.spg, 1) : "—"}</td>
+                <td class="num">${player.bpg != null ? fmtDec(player.bpg, 1) : "—"}</td>
+                <td class="num"><span class="badge ${(player.wpa || 0) >= 0 ? "badge-pos" : "badge-neg"}">${fmtSigned(player.wpa, 3)}</span></td>
+              </tr>
+              ${
+                hasConfSplit
+                  ? `<tr>
+                       <td><strong>Conference Games</strong>${confEntry ? ` <span class="sub-rank">(Nat #${confEntry.rank})</span>` : ""}</td>
+                       <td class="num">${player.cgp}</td>
+                       <td class="num">${player.cmpg != null ? fmtDec(player.cmpg, 1) : "—"}</td>
+                       <td class="num"><strong>${player.cppg != null ? fmtDec(player.cppg, 1) : "—"}</strong></td>
+                       <td class="num">${player.crpg != null ? fmtDec(player.crpg, 1) : "—"}</td>
+                       <td class="num">${player.capg != null ? fmtDec(player.capg, 1) : "—"}</td>
+                       <td class="num">${player.cspg != null ? fmtDec(player.cspg, 1) : "—"}</td>
+                       <td class="num">${player.cbpg != null ? fmtDec(player.cbpg, 1) : "—"}</td>
+                       <td class="num"><span class="badge ${(player.cwpa || 0) >= 0 ? "badge-pos" : "badge-neg"}">${fmtSigned(player.cwpa, 3)}</span></td>
+                     </tr>`
+                  : `<tr><td colspan="9" style="color:var(--text-muted);font-size:.82rem">No conference-game stats recorded yet for ${esc(player.name)} in ${season - 1}-${String(season).slice(-2)}.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      ${
+        teammates.length
+          ? `<div class="card">
+               <h3 class="section-title">${esc(teamName)} Teammates</h3>
+               <div class="tree-row">
+                 ${teammates.map((tm) => {
+                   const td = getPlayerDraftInfo(tm, season, draftData, teamId);
+                   return `<a class="tree-node" href="#player/${season}/${teamId}/${tm.pid || encodeURIComponent(tm.name)}">
+                     <strong>${esc(tm.name)}</strong>
+                     <span class="sub-rank">${tm.ppg != null ? fmtDec(tm.ppg, 1) + " ppg" : ""}</span>
+                     ${td ? nbaDraftBadge(td, draftData, true) : ""}
+                   </a>`;
+                 }).join("")}
+               </div>
+             </div>`
+          : ""
+      }
+    `;
   }
 
   async function renderStats() {
@@ -3519,7 +4505,7 @@
               <td>${teamLink(r.team, r.team_id, r.season)}</td>
               <td>${confLink(r.conf, r.season)}</td>
               <td class="num"><strong>${r.w}-${r.l}</strong></td>
-              <td class="num">${r.cw}-${r.cl}</td>
+              <td class="num">${r.cw != null && r.cl != null ? `${r.cw}-${r.cl}` : "—"}</td>
               <td class="num">${r.rank != null ? "#" + r.rank : "—"}</td>
               <td class="num">${r.rating != null ? fmtDec(r.rating, 4) : "—"}</td>
               <td class="num">${r.sos_rank != null ? "#" + r.sos_rank : "—"}</td>
@@ -4174,6 +5160,7 @@
       else if (page === "game") await renderGameChart(parts[1]);
       else if (page === "conferences") await renderConferences();
       else if (page === "conference") await renderConferenceDetail(parts[1], parts[2]);
+      else if (page === "player") await renderPlayerDetail(parts[1], parts[2], parts.slice(3).join("/"));
       else if (page === "players") await renderPlayers();
       else if (page === "stats") await renderStats();
       else if (page === "tourney") await renderTourneyCentral();
@@ -4201,6 +5188,8 @@
     state.playerFilter.search = teamName || "";
     state.playerFilter.conf = "";
     state.playerFilter.yr = "";
+    state.playerFilter.confOnly = false;
+    state.playerFilter.draftOnly = false;
   };
 
   async function init() {

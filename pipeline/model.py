@@ -159,7 +159,8 @@ SPECIAL_VENUE_COORDS: list[tuple[str, tuple[float, float]]] = [
     ("bimini", (25.7280, -79.2972)),
     ("riviera maya", (20.8380, -86.8750)),
     ("cancun", (21.1619, -86.8515)),
-    ("cabo", (22.8905, -109.9167)),
+    ("cabo san lucas", (22.8905, -109.9167)),
+    ("los cabos", (22.8905, -109.9167)),
     ("elridge blake", (18.3419, -64.9307)),
     ("uvi sports", (18.3419, -64.9307)),
     ("charlotte amalie", (18.3419, -64.9307)),
@@ -173,6 +174,7 @@ SPECIAL_VENUE_COORDS: list[tuple[str, tuple[float, float]]] = [
     ("carolina, puerto rico", (18.3808, -65.9574)),
     ("ruben rodriguez", (18.3986, -66.1557)),
     ("bayamon", (18.3986, -66.1557)),
+    ("san juan capistrano", (33.5017, -117.6626)),
     ("san juan", (18.4655, -66.1057)),
     ("puerto rico", (18.4275, -66.0611)),
     ("montego bay", (18.4762, -77.8939)),
@@ -272,6 +274,9 @@ SPECIAL_VENUE_COORDS: list[tuple[str, tuple[float, float]]] = [
     ("liontree arena", (32.8858, -117.2414)),
     ("dayton arena", (39.7354, -84.2000)),
     ("brookshire grocery", (32.5159, -93.7026)),
+    ("amerant bank arena", (26.1584, -80.3256)),
+    ("sunrise, fl", (26.1669, -80.2566)),
+    ("farmers branch, tx", (32.9265, -96.8961)),
     ("new york, ny", (40.7128, -74.0060)),
     ("st. louis, mo", (38.6270, -90.1994)),
     ("washington, dc", (38.9072, -77.0369)),
@@ -349,6 +354,27 @@ def _school_lat_lon(sm: dict | None, league: str = "men") -> tuple[float, float]
     return float(lat), float(lon)
 
 
+def resolve_game_coords(
+    home_id: int | None,
+    is_neutral: bool,
+    location: str,
+    school_meta: dict,
+    city_coords: dict,
+    league: str = "men",
+) -> tuple[float, float] | None:
+    """Resolve (lat, lon) for a game's venue for display / proximity search."""
+    c_loc = resolve_venue_coords(location, city_coords)
+    if is_neutral:
+        return c_loc
+    c_home = _school_lat_lon(school_meta.get(str(home_id)), league=league) if home_id is not None else None
+    if c_home and c_loc:
+        # Prefer exact campus arena coordinates when in the same metro; otherwise trust ESPN venue city
+        if haversine_miles(c_home[0], c_home[1], c_loc[0], c_loc[1]) <= 45.0:
+            return c_home
+        return c_loc
+    return c_home or c_loc
+
+
 def _game_venue_coords(
     team_id: int,
     opp_id: int,
@@ -360,7 +386,9 @@ def _game_venue_coords(
     league: str = "men",
 ) -> tuple[float, float] | None:
     if is_home and not is_neutral:
-        return _school_lat_lon(school_meta.get(str(team_id)), league=league)
+        c = _school_lat_lon(school_meta.get(str(team_id)), league=league)
+        if c:
+            return c
     if not is_neutral:
         c2 = _school_lat_lon(school_meta.get(str(opp_id)), league=league)
         if c2:
@@ -1287,6 +1315,8 @@ def compute_season(
                         "conf": d1_teams[tid]["conf"],
                         "gp": 0, "min": 0, "pts": 0, "reb": 0, "ast": 0, "stl": 0, "blk": 0,
                         "wpa": 0.0,
+                        "cgp": 0, "cmin": 0, "cpts": 0, "creb": 0, "cast": 0, "cstl": 0, "cblk": 0,
+                        "cwpa": 0.0,
                     }
                     player_stats[key] = ps
                 ps["gp"] += 1
@@ -1296,6 +1326,14 @@ def compute_season(
                 ps["ast"] += pl["ast"]
                 ps["stl"] += pl["stl"]
                 ps["blk"] += pl["blk"]
+                if true_conf:
+                    ps["cgp"] += 1
+                    ps["cmin"] += pl["min"]
+                    ps["cpts"] += pl["pts"]
+                    ps["creb"] += pl["reb"]
+                    ps["cast"] += pl["ast"]
+                    ps["cstl"] += pl["stl"]
+                    ps["cblk"] += pl["blk"]
 
                 cats = sum(1 for v in (pl["pts"], pl["reb"], pl["ast"], pl["stl"], pl["blk"]) if v >= 10)
                 if cats >= 2:
@@ -1324,6 +1362,8 @@ def compute_season(
                     game_wpa[(ppid, ptid)] += signed_delta
                     if (ppid, ptid) in player_stats:
                         player_stats[(ppid, ptid)]["wpa"] += signed_delta
+                        if true_conf:
+                            player_stats[(ppid, ptid)]["cwpa"] += signed_delta
                 prev_wp = cur_wp
 
                 if export_game_charts:
@@ -1410,7 +1450,7 @@ def compute_season(
     roster_by_tid: dict[int, list[dict]] = defaultdict(list)
     for p in player_stats.values():
         gp = max(1, p["gp"])
-        roster_by_tid[p["tid"]].append({
+        row = {
             "pid": p["pid"],
             "name": p["name"],
             "yr": p["yr"],
@@ -1423,7 +1463,20 @@ def compute_season(
             "spg": round(p["stl"] / gp, 1),
             "bpg": round(p["blk"] / gp, 1),
             "wpa": round(p["wpa"], 3),
-        })
+        }
+        if p["cgp"] > 0:
+            cgp = p["cgp"]
+            row.update({
+                "cgp": cgp,
+                "cmpg": round(p["cmin"] / cgp, 1),
+                "cppg": round(p["cpts"] / cgp, 1),
+                "crpg": round(p["creb"] / cgp, 1),
+                "capg": round(p["cast"] / cgp, 1),
+                "cspg": round(p["cstl"] / cgp, 1),
+                "cbpg": round(p["cblk"] / cgp, 1),
+                "cwpa": round(p["cwpa"], 3),
+            })
+        roster_by_tid[p["tid"]].append(row)
     for tid in roster_by_tid:
         roster_by_tid[tid].sort(key=lambda x: (-x["ppg"], -x["wpa"], x["name"]))
 
@@ -1583,7 +1636,7 @@ def compute_season(
     players_out = []
     for idx, p in enumerate(players_ranked, 1):
         gp = max(1, p["gp"])
-        players_out.append({
+        prow = {
             "rank": idx,
             "name": p["name"],
             "team": p["team"],
@@ -1597,6 +1650,40 @@ def compute_season(
             "rpg": round(p["reb"] / gp, 1),
             "apg": round(p["ast"] / gp, 1),
             "wpa": round(p["wpa"], 3),
+        }
+        if p["cgp"] > 0:
+            cgp = p["cgp"]
+            prow.update({
+                "cgp": cgp,
+                "cppg": round(p["cpts"] / cgp, 1),
+                "crpg": round(p["creb"] / cgp, 1),
+                "capg": round(p["cast"] / cgp, 1),
+                "cwpa": round(p["cwpa"], 3),
+            })
+        players_out.append(prow)
+
+    # --- Top 400 Conference-Game Player WPA Rankings ---
+    conf_players_ranked = sorted(
+        (p for p in player_stats.values() if p["cgp"] > 0),
+        key=lambda x: -x["cwpa"],
+    )[:400]
+    conf_players_out = []
+    for idx, p in enumerate(conf_players_ranked, 1):
+        cgp = max(1, p["cgp"])
+        conf_players_out.append({
+            "rank": idx,
+            "name": p["name"],
+            "team": p["team"],
+            "team_id": p["tid"],
+            "conf": p["conf"],
+            "yr": p["yr"],
+            "pos": p["pos"],
+            "pid": p["pid"],
+            "gp": p["cgp"],
+            "ppg": round(p["cpts"] / cgp, 1),
+            "rpg": round(p["creb"] / cgp, 1),
+            "apg": round(p["cast"] / cgp, 1),
+            "wpa": round(p["cwpa"], 3),
         })
 
     # --- Upcoming / Today / Live Game Predictions + Projected Final & Conf Records ---
@@ -1766,6 +1853,7 @@ def compute_season(
         "games": game_out_list,
         "upcoming": predictions_out,
         "players": players_out,
+        "conf_players": conf_players_out,
         "rank_history": rank_history,
         "tools": {
             "comebacks": largest_leads[:75],

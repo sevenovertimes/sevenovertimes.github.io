@@ -21,6 +21,7 @@ from pipeline.build_site_data import build_all
 from pipeline.config import detect_current_season, get_league_config, season_date_bounds
 from pipeline.espn_client import sync_dates
 from pipeline.model import WinProbModels, compute_season
+from pipeline.nba_draft import build_draft_consensus
 
 
 def _date_range(start: datetime.date, end: datetime.date) -> list[datetime.date]:
@@ -100,6 +101,11 @@ def run_league_update(
             dates = _date_range(start_d, s_end)
             sync_dates(season, dates, fetch_summaries=True, max_workers=workers, refresh_teams=True, league=cfg.league)
             compute_season(season, models, export_game_charts=export_charts, as_of_date=min(today, s_end), league=cfg.league)
+            if cfg.league == "men" and season == cur_season:
+                try:
+                    build_draft_consensus(draft_year=cur_season, save=True)
+                except Exception as exc:
+                    print(f"  [nba_draft] Skipping refresh due to error: {exc}")
 
         elif effective_mode == "backfill":
             # Full season scan from Nov 1 through end of season (includes full upcoming schedule)
