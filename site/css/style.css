@@ -1280,3 +1280,9 @@ table.stats-table.stats-view-lt .st-lt-only {
   color: var(--text-muted);
   font-size: 0.82rem;
 }
+
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: 16px;
+}

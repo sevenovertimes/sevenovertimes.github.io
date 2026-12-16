@@ -8,10 +8,13 @@ import csv
 import datetime
 import html
 import json
+import math
 import re
 import shutil
 from collections import Counter, defaultdict
 from pathlib import Path
+
+import numpy as np
 
 from pipeline.config import (
     DATA_DIR,
@@ -357,8 +360,9 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
     else:
         (site_data_dir / "tourney_history.json").write_text("{}", encoding="utf-8")
 
-    # Build live coach_history.json + venues_index.json for this league
+    # Build live coach_history.json + venues_index.json + hca_analysis.json for this league
     _build_coach_and_venue_indexes(enriched_seasons, cfg, current_season, venue_resolver)
+    _build_hca_analysis(enriched_seasons, merged_meta, cfg, current_season)
 
     # Export Men's NBA Mock Draft consensus (matched to ESPN player IDs + school-verified)
     _write_nba_mock_draft(cur_obj, cfg)
@@ -1143,3 +1147,359 @@ def _write_nba_mock_draft(cur_obj: dict | None, cfg: LeagueConfig) -> None:
         "by_team_name": by_team_name,
     }
     out_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+
+
+def _solve_unclipped_margin_ratings(
+    d1_ids: set[int],
+    games: list[dict],
+    lam: float = 0.5,
+) -> tuple[dict[int, float], float]:
+    """Per-season ridge margin regression: margin_ij ~ s_home - s_away + hca * (1 - neut)."""
+    tlist = sorted(d1_ids)
+    idx = {tid: i for i, tid in enumerate(tlist)}
+    n = len(tlist)
+    A = np.zeros((n + 1, n + 1), dtype=np.float64)
+    b = np.zeros(n + 1, dtype=np.float64)
+    for g in games:
+        hi = idx[int(g["home_id"])]
+        ai = idx[int(g["away_id"])]
+        m = float(g["hs"] - g["as"])
+        h = 0.0 if g.get("neut") else 1.0
+        A[hi, hi] += 1.0
+        A[ai, ai] += 1.0
+        A[hi, ai] -= 1.0
+        A[ai, hi] -= 1.0
+        b[hi] += m
+        b[ai] -= m
+        if h > 0.0:
+            A[hi, n] += 1.0
+            A[n, hi] += 1.0
+            A[ai, n] -= 1.0
+            A[n, ai] -= 1.0
+            A[n, n] += 1.0
+            b[n] += m
+    for i in range(n):
+        A[i, i] += lam
+    x = np.linalg.solve(A, b)
+    x[:n] -= float(np.mean(x[:n]))
+    return {tlist[i]: float(x[i]) for i in range(n)}, float(x[n])
+
+
+def _sigmoid_safe(x: float) -> float:
+    if x >= 0.0:
+        z = math.exp(-min(20.0, x))
+        return 1.0 / (1.0 + z)
+    z = math.exp(max(-20.0, x))
+    return z / (1.0 + z)
+
+
+def _build_hca_analysis(
+    enriched_seasons: dict[int, dict],
+    merged_meta: dict,
+    cfg: LeagueConfig,
+    current_season: int,
+) -> None:
+    """
+    Compute opponent-adjusted Home Court Advantage (by team & season) and Neutral-Site
+    'Home Away From Home' advantage (by team x canonical venue ID, proximity, and familiarity).
+    Writes `hca_analysis.json` for instant client-side rendering in the HCA & Neutral Tool.
+    """
+    vi_path = cfg.site_data_dir / "venues_index.json"
+    vi_list = json.loads(vi_path.read_text(encoding="utf-8")) if vi_path.exists() else []
+    v_by_id = {v["id"]: v for v in vi_list if v.get("id")}
+
+    cur_teams = {}
+    if current_season in enriched_seasons:
+        for t in enriched_seasons[current_season].get("teams") or []:
+            cur_teams[int(t["team_id"])] = t
+
+    season_rows: list[dict] = []
+    team_home: dict[int, dict] = defaultdict(lambda: {"name": "", "pts": [], "w": 0, "l": 0})
+    team_away: dict[int, dict] = defaultdict(lambda: {"name": "", "pts": [], "w": 0, "l": 0})
+    team_neut_venue: dict[tuple[int, str], dict] = defaultdict(lambda: {
+        "team": "", "vid": "", "w": 0, "l": 0,
+        "pts_res": [], "w_res": [], "exp_pts": [], "act_pts": [],
+        "my_mi": [], "opp_mi": [], "seasons": set(),
+    })
+
+    # Pre-count non-neutral home games per (tid, vid) across all seasons so mislabeled/own-home-arena
+    # games (e.g. St. John's at MSG, Creighton in Omaha, UNM at The Pit) are cleanly identified.
+    total_home_at_vid: dict[tuple[int, str], int] = defaultdict(int)
+    for _s_num, obj in enriched_seasons.items():
+        for g in obj.get("games") or []:
+            if not g.get("neut") and g.get("vid"):
+                total_home_at_vid[(int(g["home_id"]), str(g["vid"]))] += 1
+
+    prior_neut: dict[tuple[int, str], int] = defaultdict(int)
+    neut_reg_rows: list[tuple[float, float, int, int, float, float, float, float]] = []
+    all_home_pts: list[float] = []
+    all_home_w_res: list[float] = []
+
+    win_scale = 6.15 if cfg.league == "men" else 7.20
+
+    for s_num in sorted(enriched_seasons.keys()):
+        obj = enriched_seasons[s_num]
+        teams = {int(t["team_id"]): t for t in (obj.get("teams") or [])}
+        d1_ids = set(teams.keys())
+        d1_games = [
+            g for g in (obj.get("games") or [])
+            if int(g.get("home_id") or 0) in d1_ids and int(g.get("away_id") or 0) in d1_ids
+        ]
+        if len(d1_games) < 80:
+            continue
+
+        ratings, hca_s = _solve_unclipped_margin_ratings(d1_ids, d1_games, lam=0.5)
+        d1_games.sort(key=lambda g: (g.get("date") or "", str(g.get("id") or "")))
+        season_rows.append({
+            "season": s_num,
+            "games": len(d1_games),
+            "hca_pts": round(hca_s, 2),
+        })
+
+        for g in d1_games:
+            hid, aid = int(g["home_id"]), int(g["away_id"])
+            vid = str(g.get("vid") or "")
+            is_neut = bool(g.get("neut"))
+            exp_m = ratings[hid] - ratings[aid]
+            exp_w = _sigmoid_safe(exp_m / win_scale)
+            act_m = float(g["hs"] - g["as"])
+            act_w = 1.0 if g["hs"] > g["as"] else 0.0
+            m_res = act_m - exp_m
+            w_res = act_w - exp_w
+            hname = teams[hid]["team"]
+            aname = teams[aid]["team"]
+
+            if not is_neut:
+                all_home_pts.append(m_res)
+                all_home_w_res.append(w_res)
+                th = team_home[hid]
+                th["name"] = hname
+                th["pts"].append(m_res)
+                if act_w > 0.5:
+                    th["w"] += 1
+                else:
+                    th["l"] += 1
+                ta = team_away[aid]
+                ta["name"] = aname
+                ta["pts"].append(-m_res)
+                if act_w < 0.5:
+                    ta["w"] += 1
+                else:
+                    ta["l"] += 1
+            else:
+                h_mi = g.get("h_home_mi")
+                a_mi = g.get("a_home_mi")
+                h_own = 1.0 if total_home_at_vid[(hid, vid)] >= 5 else 0.0
+                a_own = 1.0 if total_home_at_vid[(aid, vid)] >= 5 else 0.0
+                if vid and h_mi is not None and a_mi is not None:
+                    neut_reg_rows.append((
+                        float(h_mi),
+                        float(a_mi),
+                        prior_neut[(hid, vid)],
+                        prior_neut[(aid, vid)],
+                        h_own,
+                        a_own,
+                        m_res,
+                        w_res,
+                    ))
+
+                for tid, tname, w_a, m_a, m_e, mr, wr, my_m, opp_m in (
+                    (hid, hname, act_w, act_m, exp_m, m_res, w_res, h_mi, a_mi),
+                    (aid, aname, 1.0 - act_w, -act_m, -exp_m, -m_res, -w_res, a_mi, h_mi),
+                ):
+                    if not vid:
+                        continue
+                    # Exclude a team's primary home arena from "neutral" Home Away From Home pairs
+                    meta_avid = (merged_meta.get(str(tid)) or {}).get("arena_vid") or ""
+                    if meta_avid and vid == meta_avid:
+                        continue
+                    rec = team_neut_venue[(tid, vid)]
+                    rec["team"] = tname
+                    rec["vid"] = vid
+                    if w_a > 0.5:
+                        rec["w"] += 1
+                    else:
+                        rec["l"] += 1
+                    rec["pts_res"].append(mr)
+                    rec["w_res"].append(wr)
+                    rec["exp_pts"].append(m_e)
+                    rec["act_pts"].append(m_a)
+                    rec["seasons"].add(s_num)
+                    if my_m is not None:
+                        rec["my_mi"].append(float(my_m))
+                    if opp_m is not None:
+                        rec["opp_mi"].append(float(opp_m))
+
+                if vid:
+                    prior_neut[(hid, vid)] += 1
+                    prior_neut[(aid, vid)] += 1
+
+    avg_hca_pts = float(np.mean(all_home_pts)) if all_home_pts else 0.0
+    avg_hca_win_pp = float(np.mean(all_home_w_res)) * 100.0 if all_home_w_res else 0.0
+
+    # Deconfounded neutral-site regression: Proximity vs. Neutral Familiarity vs. Own-Home-As-Neutral
+    prox_coef = prox_t = fam_coef = fam_t = own_coef = own_t = 0.0
+    if len(neut_reg_rows) >= 50:
+        X = np.array([
+            [
+                math.log1p(r[1]) - math.log1p(r[0]),
+                math.log1p(r[2]) - math.log1p(r[3]),
+                r[4] - r[5],
+            ]
+            for r in neut_reg_rows
+        ], dtype=np.float64)
+        y = np.array([r[6] for r in neut_reg_rows], dtype=np.float64)
+        beta, _, _, _ = np.linalg.lstsq(X, y, rcond=None)
+        resid = y - X @ beta
+        s2 = float(np.sum(resid ** 2) / max(1, len(y) - 3))
+        try:
+            cov = s2 * np.linalg.inv(X.T @ X)
+            se = np.sqrt(np.maximum(1e-12, np.diag(cov)))
+            tvals = beta / se
+            prox_coef, fam_coef, own_coef = float(beta[0]), float(beta[1]), float(beta[2])
+            prox_t, fam_t, own_t = float(tvals[0]), float(tvals[1]), float(tvals[2])
+        except np.linalg.LinAlgError:
+            pass
+
+    # Proximity buckets (both perspectives on true non-own-home neutral games)
+    both_prox = []
+    for r in neut_reg_rows:
+        if r[4] == 0.0 and r[5] == 0.0:
+            both_prox.append((r[0], r[1], r[2], r[3], r[6], r[7]))
+            both_prox.append((r[1], r[0], r[3], r[2], -r[6], -r[7]))
+
+    bucket_defs = [
+        ("Local (<50 mi) vs. Far (>300 mi)", lambda m, o, mp, op: m < 50 and o > 300),
+        ("Close (<100 mi) vs. Far (>400 mi)", lambda m, o, mp, op: m < 100 and o > 400),
+        ("Regional (<250 mi) vs. Far (>500 mi)", lambda m, o, mp, op: m < 250 and o > 500),
+        ("Closer by 300+ mi (within 300 mi)", lambda m, o, mp, op: m < 300 and (o - m) >= 300),
+        ("Repeat visitor (≥10 prior) vs. New (≤2), similar dist", lambda m, o, mp, op: mp >= 10 and op <= 2 and abs(m - o) < 250),
+    ]
+    prox_buckets = []
+    for lbl, fn in bucket_defs:
+        sub = [r for r in both_prox if fn(r[0], r[1], r[2], r[3])]
+        if len(sub) < 15:
+            continue
+        pm = float(np.mean([r[4] for r in sub]))
+        wm = float(np.mean([r[5] for r in sub])) * 100.0
+        se = math.sqrt(float(np.var([r[4] for r in sub], ddof=1)) / len(sub))
+        prox_buckets.append({
+            "label": lbl,
+            "n": len(sub),
+            "pts": round(pm, 2),
+            "z": round(pm / se, 2) if se > 0 else 0.0,
+            "win_res_pp": round(wm, 1),
+        })
+
+    # Team HCA table (min 40 home games so Women's 2022-2027 & Men's 2008-2027 both work smoothly)
+    min_team_h = 40
+    team_rows = []
+    for tid, th in team_home.items():
+        ta = team_away.get(tid)
+        if not ta or len(th["pts"]) < min_team_h or len(ta["pts"]) < 30:
+            continue
+        hm = float(np.mean(th["pts"]))
+        am = float(np.mean(ta["pts"]))
+        split_hca = (hm - am) / 2.0
+        se = 0.5 * math.sqrt(
+            float(np.var(th["pts"], ddof=1)) / len(th["pts"])
+            + float(np.var(ta["pts"], ddof=1)) / len(ta["pts"])
+        )
+        z = (split_hca - avg_hca_pts) / se if se > 0 else 0.0
+        ct = cur_teams.get(tid) or {}
+        sm_e = merged_meta.get(str(tid)) or {}
+        team_rows.append({
+            "team_id": tid,
+            "team": ct.get("team") or th["name"],
+            "conf": ct.get("conf") or "",
+            "logo": ct.get("logo") or "",
+            "arena": sm_e.get("arena") or "",
+            "arena_vid": sm_e.get("arena_vid") or "",
+            "hca_pts": round(split_hca, 2),
+            "home_pts": round(hm, 2),
+            "road_pts": round(am, 2),
+            "home_n": len(th["pts"]),
+            "road_n": len(ta["pts"]),
+            "home_w": th["w"],
+            "home_l": th["l"],
+            "z": round(z, 2),
+        })
+    team_rows.sort(key=lambda x: (-x["hca_pts"], -x["z"]))
+
+    # Neutral Team x Venue table (min 5 games so Women's & Men's both have rich filterable data)
+    min_nv = 5 if cfg.league == "women" else 6
+    nv_rows = []
+    for (tid, vid), rec in team_neut_venue.items():
+        n = rec["w"] + rec["l"]
+        if n < min_nv:
+            continue
+        vinfo = v_by_id.get(vid) or {}
+        # Exclude secondary/former home arenas (e.g. St. John's @ MSG, Seattle @ Connolly Center, Fairfield @ Alumni Hall)
+        home_cnt = total_home_at_vid[(tid, vid)]
+        if home_cnt >= 20 and home_cnt > n:
+            continue
+        sm_e = merged_meta.get(str(tid)) or {}
+        t_city = f"{sm_e.get('city', '').strip()}, {sm_e.get('state', '').strip()}".strip(", ").lower()
+        v_city = (vinfo.get("city") or "").strip().lower()
+        avg_my_mi = float(np.mean(rec["my_mi"])) if rec["my_mi"] else None
+        if avg_my_mi is not None and avg_my_mi < 5.0 and vinfo.get("neutral", 0) < 30 and (not v_city or v_city == t_city):
+            continue
+        pm = float(np.mean(rec["pts_res"]))
+        wm = float(np.mean(rec["w_res"])) * 100.0
+        se = math.sqrt(float(np.var(rec["pts_res"], ddof=1)) / n) if n > 1 else 99.0
+        z = pm / se if se > 0 else 0.0
+        ct = cur_teams.get(tid) or {}
+        nv_rows.append({
+            "team_id": tid,
+            "team": ct.get("team") or rec["team"],
+            "conf": ct.get("conf") or "",
+            "logo": ct.get("logo") or "",
+            "vid": vid,
+            "venue": vinfo.get("venue") or vid,
+            "city": vinfo.get("city") or "",
+            "n": n,
+            "w": rec["w"],
+            "l": rec["l"],
+            "pts_res": round(pm, 2),
+            "exp_pts": round(float(np.mean(rec["exp_pts"])), 1),
+            "act_pts": round(float(np.mean(rec["act_pts"])), 1),
+            "win_res_pp": round(wm, 1),
+            "z": round(z, 2),
+            "my_mi": round(avg_my_mi) if avg_my_mi is not None else None,
+            "opp_mi": round(float(np.mean(rec["opp_mi"]))) if rec["opp_mi"] else None,
+        })
+    nv_rows.sort(key=lambda x: (-x["pts_res"], -x["n"]))
+
+    pre_cov = [r["hca_pts"] for r in season_rows if r["season"] <= 2020]
+    cov_21 = [r["hca_pts"] for r in season_rows if r["season"] == 2021]
+    post_cov = [r["hca_pts"] for r in season_rows if r["season"] >= 2022]
+    s_keys = [r["season"] for r in season_rows]
+    span_str = f"{min(s_keys)}–{max(s_keys)}" if s_keys else ""
+
+    hca_payload = {
+        "league": cfg.league,
+        "summary": {
+            "season_span": span_str,
+            "seasons_count": len(season_rows),
+            "total_home_games": len(all_home_pts),
+            "total_neutral_games": len(neut_reg_rows),
+            "avg_hca_pts": round(avg_hca_pts, 2),
+            "avg_hca_win_pp": round(avg_hca_win_pp, 1),
+            "pre_covid_hca": round(float(np.mean(pre_cov)), 2) if pre_cov else None,
+            "covid_2021_hca": round(cov_21[0], 2) if cov_21 else None,
+            "post_covid_hca": round(float(np.mean(post_cov)), 2) if post_cov else None,
+            "prox_coef": round(prox_coef, 3),
+            "prox_t": round(prox_t, 2),
+            "fam_coef": round(fam_coef, 3),
+            "fam_t": round(fam_t, 2),
+            "own_home_coef": round(own_coef, 3),
+            "own_home_t": round(own_t, 2),
+        },
+        "by_season": season_rows,
+        "proximity_buckets": prox_buckets,
+        "teams": team_rows,
+        "neutral_pairs": nv_rows,
+    }
+    (cfg.site_data_dir / "hca_analysis.json").write_text(
+        json.dumps(hca_payload, separators=(",", ":")), encoding="utf-8"
+    )

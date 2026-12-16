@@ -29,6 +29,7 @@
     venuesIndex: null,      // data/venues_index.json
     venuesById: null,       // Map(vid -> venue entry)
     venuesByName: null,     // Map(lower name/alias -> venue entry)
+    hcaAnalysis: null,      // data/hca_analysis.json
     nbaDraft: null,         // data/nba_mock_draft.json (Men's current season)
     currentSeason: null,
     charts: [],             // active Chart.js instances to clean up on navigation
@@ -178,6 +179,12 @@
       }
     }
     return state.venuesIndex;
+  }
+
+  async function getHcaAnalysis() {
+    if (state.hcaAnalysis) return state.hcaAnalysis;
+    state.hcaAnalysis = await fetchJson("data/hca_analysis.json").catch(() => null);
+    return state.hcaAnalysis;
   }
 
   async function getNbaMockDraft() {
@@ -3121,6 +3128,7 @@
       ["mascots", "Mascot Rankings"],
       ["travel", "Team Travel"],
       ["locks", "Locks & Crunch Time"],
+      ["hca", "Home Court & Neutral Adv"],
       ["confmatrix", "Conf vs. Conf Matrix"],
       ["apparel", "Apparel Wars"],
       ["venues", "Venues & NBA Arenas"],
@@ -3392,6 +3400,8 @@
       await renderTravelContent(panel, season, data, null);
     } else if (state.toolTab === "locks") {
       await renderLocksContent(panel, season, data, null);
+    } else if (state.toolTab === "hca") {
+      await renderHcaContent(panel);
     } else if (state.toolTab === "apparel") {
       await renderApparelContent(panel, season, data, "");
     } else if (state.toolTab === "venues") {
@@ -3493,6 +3503,49 @@
       <div class="card prose">
         <h1 style="margin-top:0">SevenOvertimes Analytics Blog</h1>
 
+        <h3>Do Teams Have a "Home Away From Home" at Neutral Sites? (Plus: Every D1 Team's True Home Court Advantage) — 12/16/2026</h3>
+        <p>Every March, the same debates come up: <em>Is Madison Square Garden basically Cameron Indoor North for Duke? Does Kentucky get a real home-court edge at the SEC Tournament in Nashville? Is "Hilton South" in Kansas City actually real?</em> With our newly unified canonical Venue IDs across 20 seasons of Men's D1 basketball (2008–2027), we can test these questions directly across <strong>87,541 home games</strong> and <strong>14,363 neutral-site games</strong>.</p>
+        <p>To keep all 20 seasons on an identical point-spread scale (without blowout clipping or legacy win-probability shifts), we fit an unclipped per-season ridge margin rating (<code>margin = rating<sub>home</sub> − rating<sub>away</sub> + HCA · is_home</code>) and measured how many points above or below neutral-court expectation each team actually performs.</p>
+
+        <p><strong>1. Yes — neutral-site advantages are real, driven by BOTH proximity and repeat familiarity.</strong><br>
+        In a deconfounded regression across all 14,363 neutral D1 games (separately controlling for team strength and excluding own-home-arena games):</p>
+        <ul>
+          <li><strong>Proximity Advantage (<code>t = +3.52</code>):</strong> Playing within 50 miles of campus against an opponent traveling 300+ miles is worth <strong>+2.01 pts</strong> (<code>z = +4.1</code>, <strong>+5.1%</strong> win rate over expectation)—nearly <em>60% of a full campus home-court advantage</em>.</li>
+          <li><strong>Repeat-Visit Familiarity (<code>t = +2.54</code>):</strong> Even controlling for travel distance and excluding own-home venues, teams with deep prior neutral-site experience at a venue outperform first-time visitors by roughly <strong>+0.8 pts</strong> (20 prior neutral games vs. 0).</li>
+        </ul>
+
+        <p><strong>2. Duke @ MSG is real; Kentucky @ Nashville is a myth.</strong></p>
+        <ul>
+          <li><strong>Duke at <a href="#venue/madison-square-garden">Madison Square Garden</a> (<code>22–4</code>, 26 games):</strong> Duke was favored by an average of <code>+6.1 pts</code> in those games—and won by an average of <code>+11.2 pts</code>, a massive <strong>+5.09 pts</strong> boost (<code>z = +2.7</code>, +17.4% win rate over expectation). That is actually slightly larger than Duke's own campus HCA at Cameron Indoor (<code>+4.45 pts</code>).</li>
+          <li><strong>Kentucky at <a href="#venue/bridgestone-arena">Bridgestone Arena</a> &amp; the SEC Tournament:</strong> Across 33 SEC Tournament games (2008–2026), Kentucky went <code>23–10</code>—right at <strong>+0.02 pts</strong> vs. neutral expectation (<code>z = 0.0</code>). In Nashville specifically (<code>15–7</code>), Kentucky was favored by <code>+6.9 pts</code> on average and won by <code>+3.9 pts</code> (<strong>−3.01 pts</strong>). Kentucky dominates the SEC Tournament because they're usually 7-point favorites, not because Nashville gives them an extra venue lift.</li>
+        </ul>
+
+        <p><strong>3. Notable Neutral-Site "Homes Away From Home" (2008–2027, true neutral sites):</strong></p>
+        <div class="table-wrap" style="margin:10px 0 14px">
+          <table class="data-table">
+            <thead><tr><th>Team @ Neutral Venue</th><th>Record (N)</th><th class="num">Margin vs. Exp</th><th class="num">z-stat</th><th class="num">Avg Dist (Team vs. Opp)</th></tr></thead>
+            <tbody>
+              <tr><td><strong>BYU</strong> @ <a href="#venue/delta-center">Delta Center</a> (Salt Lake City)</td><td>19–1 (20)</td><td class="num"><span class="badge badge-pos">+7.29 pts</span></td><td class="num">+4.2</td><td class="num">16 vs. 601 mi</td></tr>
+              <tr><td><strong>Michigan</strong> @ <a href="#venue/madison-square-garden">Madison Square Garden</a></td><td>11–2 (13)</td><td class="num"><span class="badge badge-pos">+5.89 pts</span></td><td class="num">+2.4</td><td class="num">514 vs. 861 mi</td></tr>
+              <tr><td><strong>Rutgers</strong> @ <a href="#venue/madison-square-garden">Madison Square Garden</a></td><td>8–7 (15)</td><td class="num"><span class="badge badge-pos">+5.54 pts</span></td><td class="num">+3.2</td><td class="num">28 vs. 435 mi</td></tr>
+              <tr><td><strong>Oklahoma</strong> @ <a href="#venue/paycom-center">Paycom Center</a> (OKC)</td><td>10–4 (14)</td><td class="num"><span class="badge badge-pos">+5.54 pts</span></td><td class="num">+2.2</td><td class="num">13 vs. 259 mi</td></tr>
+              <tr><td><strong>Florida</strong> @ <a href="#venue/benchmark-international-arena">Benchmark Int'l Arena</a> (Tampa)</td><td>9–4 (13)</td><td class="num"><span class="badge badge-pos">+5.53 pts</span></td><td class="num">+1.7</td><td class="num">93 vs. 842 mi</td></tr>
+              <tr><td><strong>Iowa State</strong> @ <a href="#venue/t-mobile-center">T-Mobile Center</a> ("Hilton South")</td><td>17–12 (29)</td><td class="num"><span class="badge badge-pos">+5.26 pts</span></td><td class="num">+2.5</td><td class="num">211 vs. 499 mi</td></tr>
+              <tr><td><strong>Duke</strong> @ <a href="#venue/madison-square-garden">Madison Square Garden</a></td><td>22–4 (26)</td><td class="num"><span class="badge badge-pos">+5.09 pts</span></td><td class="num">+2.7</td><td class="num">421 vs. 1,204 mi</td></tr>
+              <tr><td><strong>Temple</strong> @ <a href="#venue/jim-whelan-boardwalk-hall">Boardwalk Hall</a> (Atlantic City)</td><td>11–1 (12)</td><td class="num"><span class="badge badge-pos">+4.98 pts</span></td><td class="num">+3.5</td><td class="num">58 vs. 240 mi</td></tr>
+              <tr><td><strong>Kentucky</strong> @ <a href="#venue/bridgestone-arena">Bridgestone Arena</a> (Nashville)</td><td>15–7 (22)</td><td class="num"><span class="badge badge-neg">−3.01 pts</span></td><td class="num">−1.3</td><td class="num">181 vs. 387 mi</td></tr>
+              <tr><td><strong>Michigan State</strong> @ <a href="#venue/madison-square-garden">Madison Square Garden</a></td><td>4–10 (14)</td><td class="num"><span class="badge badge-neg">−6.36 pts</span></td><td class="num">−3.5</td><td class="num">557 vs. 480 mi</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p><strong>4. True Campus Home Court Advantage (D1 Average: +3.36 pts):</strong><br>
+        Across all 87,541 home games, D1 home court advantage averages <strong>+3.36 pts</strong> (dipping to <code>+2.65 pts</code> during the empty-gym 2021 COVID season). Measuring each program's unbiased home/road split reveals a <strong>4+ point gap</strong> between the toughest and softest home courts in college basketball—led by hostile arenas and high altitude: <strong>Arkansas (+5.77)</strong>, <strong>Colorado (+5.58)</strong>, <strong>Utah (+5.38)</strong>, <strong>West Virginia (+5.36)</strong>, <strong>Utah State (+5.03)</strong>, <strong>Missouri (+5.02)</strong>, <strong>Iowa State (+4.92)</strong>, <strong>South Dakota St (+4.92)</strong>, <strong>Kansas (+4.90)</strong>, and <strong>Indiana (+4.84)</strong>, compared to service academies and smaller commuter gyms like <strong>Army (+1.60)</strong>, <strong>FDU (+1.65)</strong>, and <strong>CS Fullerton (+1.69)</strong>.</p>
+
+        <p style="margin-top:14px"><a class="btn" href="#hca" style="text-decoration:none">Explore the Interactive Home Court &amp; Neutral Advantage Tool →</a></p>
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:28px 0" />
+
         <h3>What's New in the Relaunched SevenOvertimes — 12/16/2026</h3>
         <p>Since bringing SevenOvertimes back with a modern automated pipeline covering nearly two decades of college basketball (2008–Present), we've rolled out a major wave of modeling, data, and usability upgrades across the site. Here's a quick tour of what's new:</p>
         <ul>
@@ -3576,6 +3629,341 @@
       const el = $("#about-nil");
       if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+  }
+
+  // ==================== HOME COURT & NEUTRAL-SITE ADVANTAGE ====================
+
+  async function renderHcaPage() {
+    setActiveNav("tools");
+    $("#app").innerHTML = `
+      <div style="margin-bottom:12px"><a href="#tools" onclick="window._openTool('hca')">← All Analytics Tools</a> · <a href="#blog">Read the HCA &amp; Neutral-Site Analysis Post →</a></div>
+      <div id="hca-page-host"></div>
+    `;
+    await renderHcaContent($("#hca-page-host"));
+  }
+
+  async function renderHcaContent(container) {
+    container.innerHTML = `<div class="loading">Loading Home Court &amp; Neutral-Site Advantage analysis...</div>`;
+    const [hca] = await Promise.all([getHcaAnalysis(), getVenuesIndex()]);
+    if (!hca || !hca.summary) {
+      container.innerHTML = `<div class="card empty-state">Home Court Advantage analysis data is not available yet.</div>`;
+      return;
+    }
+
+    const sum = hca.summary;
+    const bySeason = hca.by_season || [];
+    const proxBuckets = hca.proximity_buckets || [];
+    const allTeams = hca.teams || [];
+    const allNeutral = hca.neutral_pairs || [];
+    const seasonForLinks = state.currentSeason || (state.manifest && state.manifest.current_season) || 2027;
+    const defaultMinHome = IS_WOMEN ? 40 : 150;
+    const defaultMinNeut = IS_WOMEN ? 6 : 12;
+
+    const topTeam = allTeams.find((t) => t.home_n >= defaultMinHome) || allTeams[0];
+    const localBucket = proxBuckets[0];
+    const confList = [...new Set(allTeams.map((t) => t.conf).filter(Boolean))].sort();
+
+    let subTab = "teams";
+    let tSearch = "";
+    let tConf = "";
+    let tMin = defaultMinHome;
+    let tSortKey = "hca_pts";
+    let tSortDir = "desc";
+
+    let nSearch = "";
+    let nMin = defaultMinNeut;
+    let nMode = "all"; // all | pos | neg
+    let nSortKey = "pts_res";
+    let nSortDir = "desc";
+
+    container.innerHTML = `
+      <div class="kpi-grid">
+        <div class="card kpi-card">
+          <div class="kpi-label">D1 Avg Home Court (${esc(sum.season_span)})</div>
+          <div class="kpi-value">+${fmtDec(sum.avg_hca_pts, 2)} pts</div>
+          <div class="kpi-sub">${sum.total_home_games.toLocaleString()} home games · +${fmtDec(sum.avg_hca_win_pp, 1)}% win rate</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Toughest Home Court (${defaultMinHome}+ g)</div>
+          <div class="kpi-value" style="font-size:1.2rem">${topTeam ? esc(topTeam.team) : "—"}</div>
+          <div class="kpi-sub">${topTeam ? `+${fmtDec(topTeam.hca_pts, 2)} pts (z=${fmtSigned(topTeam.z, 1)}) · ${topTeam.home_w}-${topTeam.home_l}` : "—"}</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Neutral Proximity Boost</div>
+          <div class="kpi-value">${localBucket ? `${localBucket.pts >= 0 ? "+" : ""}${fmtDec(localBucket.pts, 2)} pts` : `${sum.prox_coef >= 0 ? "+" : ""}${fmtDec(sum.prox_coef, 2)}`}</div>
+          <div class="kpi-sub">${localBucket ? `<50 mi vs. >300 mi (N=${localBucket.n}, z=${fmtSigned(localBucket.z, 1)})` : `Regression t = ${fmtSigned(sum.prox_t, 2)}`}</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Neutral Repeat Familiarity</div>
+          <div class="kpi-value">${sum.fam_t ? `t = ${fmtSigned(sum.fam_t, 2)}` : "—"}</div>
+          <div class="kpi-sub">${sum.total_neutral_games.toLocaleString()} neutral games · ${sum.fam_coef >= 0 ? "+" : ""}${fmtDec(sum.fam_coef * Math.log(21), 2)} pts (20 prev vs 0)</div>
+        </div>
+      </div>
+
+      <div class="two-col" style="margin-bottom:18px">
+        <div class="card">
+          <h3 class="section-title">D1 Home Court Advantage by Season (${esc(sum.season_span)})</h3>
+          <div class="chart-wrap" style="height:230px"><canvas id="hca-season-chart"></canvas></div>
+          <div style="font-size:.76rem;color:var(--text-muted);margin-top:6px">
+            Opponent-adjusted margin advantage per home game (unclipped per-season ridge regression).${sum.covid_2021_hca != null ? ` Pre-COVID avg: <strong>+${fmtDec(sum.pre_covid_hca, 2)} pts</strong> · 2021 COVID: <strong>+${fmtDec(sum.covid_2021_hca, 2)} pts</strong> · Post-COVID: <strong>+${fmtDec(sum.post_covid_hca, 2)} pts</strong>.` : ""}
+          </div>
+        </div>
+        <div class="card">
+          <h3 class="section-title">Why Neutral Sites Aren't Always Neutral</h3>
+          <div style="font-size:.82rem;color:var(--text-muted);margin-bottom:8px">
+            Deconfounded regression across <strong>${sum.total_neutral_games.toLocaleString()}</strong> neutral games (controlling for team strength &amp; own-home venues):
+            <strong>Proximity</strong> <code>${sum.prox_coef >= 0 ? "+" : ""}${fmtDec(sum.prox_coef, 3)}</code> (<code>t=${fmtSigned(sum.prox_t, 2)}</code>) ·
+            <strong>Prior Neutral Visits</strong> <code>${sum.fam_coef >= 0 ? "+" : ""}${fmtDec(sum.fam_coef, 3)}</code> (<code>t=${fmtSigned(sum.fam_t, 2)}</code>).
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Neutral-Site Scenario</th><th class="num">Games</th><th class="num">Pts vs Exp</th><th class="num">Win% vs Exp</th><th class="num">z</th></tr></thead>
+              <tbody>
+                ${proxBuckets.map((b) => `<tr>
+                  <td style="font-size:.82rem">${esc(b.label)}</td>
+                  <td class="num">${b.n.toLocaleString()}</td>
+                  <td class="num"><span class="badge ${b.pts > 0.3 ? "badge-pos" : b.pts < -0.3 ? "badge-neg" : "badge-neu"}">${b.pts >= 0 ? "+" : ""}${fmtDec(b.pts, 2)}</span></td>
+                  <td class="num">${b.win_res_pp >= 0 ? "+" : ""}${fmtDec(b.win_res_pp, 1)}%</td>
+                  <td class="num">${fmtSigned(b.z, 1)}</td>
+                </tr>`).join("") || `<tr><td colspan="5" class="empty-state">Not enough neutral games for proximity buckets.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="toolbar" style="margin-bottom:12px">
+          <div class="toolbar-group">
+            <button type="button" class="pill-btn active" data-hcatab="teams">Team &amp; Arena Home Court</button>
+            <button type="button" class="pill-btn" data-hcatab="neutral">Neutral-Site "Home Away From Home"</button>
+          </div>
+          <div class="toolbar-group" id="hca-controls"></div>
+        </div>
+        <div id="hca-table-host"></div>
+      </div>
+    `;
+
+    // Draw Season HCA Chart
+    const canvas = $("#hca-season-chart", container);
+    if (canvas && bySeason.length && window.Chart) {
+      const ch = new Chart(canvas.getContext("2d"), {
+        type: "line",
+        data: {
+          labels: bySeason.map((r) => String(r.season)),
+          datasets: [{
+            label: "D1 Avg Home Court Advantage (pts)",
+            data: bySeason.map((r) => r.hca_pts),
+            borderColor: "#0f4c81",
+            backgroundColor: "rgba(15,76,129,0.10)",
+            fill: true,
+            tension: 0.25,
+            pointRadius: bySeason.map((r) => (r.season === 2021 ? 6 : 3.5)),
+            pointBackgroundColor: bySeason.map((r) => (r.season === 2021 ? "#b91c1c" : "#0f4c81")),
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const row = bySeason[ctx.dataIndex];
+                  return `+${row.hca_pts.toFixed(2)} pts (${row.games.toLocaleString()} D1 games)`;
+                },
+              },
+            },
+          },
+          scales: {
+            y: {
+              suggestedMin: 2.0,
+              suggestedMax: 5.5,
+              ticks: { callback: (v) => `+${v}` },
+            },
+          },
+        },
+      });
+      state.charts.push(ch);
+    }
+
+    function renderSubView() {
+      const ctrls = $("#hca-controls", container);
+      const host = $("#hca-table-host", container);
+      if (subTab === "teams") {
+        const minOpts = IS_WOMEN ? [40, 60, 80] : [150, 100, 50];
+        ctrls.innerHTML = `
+          <input id="hca-t-search" class="input" type="search" placeholder="Search team or arena..." value="${esc(tSearch)}" />
+          <select id="hca-t-conf" class="select">
+            <option value="">All Conferences</option>
+            ${confList.map((c) => `<option value="${esc(c)}" ${tConf === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+          </select>
+          <select id="hca-t-min" class="select" title="Minimum home games">
+            ${minOpts.map((m) => `<option value="${m}" ${tMin === m ? "selected" : ""}>Min ${m} home g</option>`).join("")}
+          </select>
+        `;
+        host.innerHTML = `
+          <div style="font-size:.78rem;color:var(--text-muted);margin-bottom:8px">
+            True HCA = symmetric <code>(Home Margin vs. Exp − Road Margin vs. Exp) / 2</code>. Positive <code>z</code> indicates stronger home court than the D1 average (+${fmtDec(sum.avg_hca_pts, 2)} pts).
+          </div>
+          <div class="table-wrap" style="max-height:600px;overflow:auto">
+            <table class="data-table" id="hca-teams-table">
+              <thead><tr>
+                <th>Rk</th>
+                <th data-tsort="team">Team</th>
+                <th data-tsort="conf">Conf</th>
+                <th>Home Arena</th>
+                <th data-tsort="hca_pts" class="num">True HCA</th>
+                <th data-tsort="home_pts" class="num">Home vs Exp</th>
+                <th data-tsort="road_pts" class="num">Road vs Exp</th>
+                <th data-tsort="home_n" class="num">Home W-L</th>
+                <th data-tsort="z" class="num" title="Standard errors vs D1 average HCA">z-stat</th>
+              </tr></thead>
+              <tbody id="hca-teams-tbody"></tbody>
+            </table>
+          </div>
+        `;
+        const drawTeams = () => {
+          const q = tSearch.trim().toLowerCase();
+          const list = allTeams
+            .filter((t) => {
+              if (t.home_n < tMin) return false;
+              if (tConf && t.conf !== tConf) return false;
+              if (q && !t.team.toLowerCase().includes(q) && !(t.arena || "").toLowerCase().includes(q) && !(t.conf || "").toLowerCase().includes(q)) return false;
+              return true;
+            })
+            .sort((a, b) => {
+              const av = a[tSortKey];
+              const bv = b[tSortKey];
+              if (typeof av === "string") return tSortDir === "asc" ? av.localeCompare(bv || "") : (bv || "").localeCompare(av);
+              return tSortDir === "asc" ? (av - bv) : (bv - av);
+            });
+          $("#hca-teams-tbody", container).innerHTML = list.map((t, i) => {
+            const cls = t.z >= 2.0 ? "badge-pos" : t.z <= -2.0 ? "badge-neg" : "badge-neu";
+            return `<tr>
+              <td class="rank-num">${i + 1}</td>
+              <td>${teamLink(t.team, t.team_id, seasonForLinks, t.logo)}</td>
+              <td>${t.conf ? confLink(t.conf, seasonForLinks) : "—"}</td>
+              <td style="font-size:.82rem">${t.arena ? venueLink(t.arena, null, t.arena_vid) : "—"}</td>
+              <td class="num"><span class="badge ${cls}">${t.hca_pts >= 0 ? "+" : ""}${fmtDec(t.hca_pts, 2)} pts</span></td>
+              <td class="num">${t.home_pts >= 0 ? "+" : ""}${fmtDec(t.home_pts, 2)}</td>
+              <td class="num">${t.road_pts >= 0 ? "+" : ""}${fmtDec(t.road_pts, 2)}</td>
+              <td class="num">${t.home_w}-${t.home_l} <span class="sub-rank">(${t.home_n})</span></td>
+              <td class="num">${fmtSigned(t.z, 1)}</td>
+            </tr>`;
+          }).join("") || `<tr><td colspan="9" class="empty-state">No teams match your filter.</td></tr>`;
+        };
+        $("#hca-t-search", container).addEventListener("input", (e) => { tSearch = e.target.value; drawTeams(); });
+        $("#hca-t-conf", container).addEventListener("change", (e) => { tConf = e.target.value; drawTeams(); });
+        $("#hca-t-min", container).addEventListener("change", (e) => { tMin = Number(e.target.value); drawTeams(); });
+        container.querySelectorAll("#hca-teams-table thead th[data-tsort]").forEach((th) => {
+          th.addEventListener("click", () => {
+            const k = th.dataset.tsort;
+            if (tSortKey === k) tSortDir = tSortDir === "asc" ? "desc" : "asc";
+            else { tSortKey = k; tSortDir = (k === "team" || k === "conf") ? "asc" : "desc"; }
+            drawTeams();
+          });
+        });
+        drawTeams();
+      } else {
+        const minOpts = IS_WOMEN ? [5, 8, 10] : [12, 8, 6];
+        ctrls.innerHTML = `
+          <input id="hca-n-search" class="input" type="search" placeholder="Search team or venue (e.g. Duke, MSG, Kentucky)..." value="${esc(nSearch)}" style="min-width:230px" />
+          <select id="hca-n-mode" class="select">
+            <option value="all" ${nMode === "all" ? "selected" : ""}>All Pairs</option>
+            <option value="pos" ${nMode === "pos" ? "selected" : ""}>Overperformers (+)</option>
+            <option value="neg" ${nMode === "neg" ? "selected" : ""}>Underperformers (−)</option>
+          </select>
+          <select id="hca-n-min" class="select" title="Minimum neutral games at venue">
+            ${minOpts.map((m) => `<option value="${m}" ${nMin === m ? "selected" : ""}>Min ${m} games</option>`).join("")}
+          </select>
+        `;
+        host.innerHTML = `
+          <div style="font-size:.78rem;color:var(--text-muted);margin-bottom:8px">
+            True neutral-site pairs only (excludes each team's own home arena). Measures average margin above/below neutral-court expectation across <strong>${esc(sum.season_span)}</strong>.
+          </div>
+          <div class="table-wrap" style="max-height:600px;overflow:auto">
+            <table class="data-table" id="hca-neut-table">
+              <thead><tr>
+                <th>Rk</th>
+                <th data-nsort="team">Team</th>
+                <th data-nsort="venue">Neutral Venue</th>
+                <th data-nsort="n" class="num">Record (N)</th>
+                <th data-nsort="pts_res" class="num">Margin vs Exp</th>
+                <th class="num">Act / Exp Margin</th>
+                <th data-nsort="win_res_pp" class="num">Win% vs Exp</th>
+                <th data-nsort="my_mi" class="num">Avg Dist (Team vs Opp)</th>
+                <th data-nsort="z" class="num">z-stat</th>
+              </tr></thead>
+              <tbody id="hca-neut-tbody"></tbody>
+            </table>
+          </div>
+        `;
+        const drawNeutral = () => {
+          const q = nSearch.trim().toLowerCase();
+          const list = allNeutral
+            .filter((r) => {
+              if (r.n < nMin) return false;
+              if (nMode === "pos" && r.pts_res <= 0) return false;
+              if (nMode === "neg" && r.pts_res >= 0) return false;
+              if (
+                q &&
+                !r.team.toLowerCase().includes(q) &&
+                !r.venue.toLowerCase().includes(q) &&
+                !(r.city || "").toLowerCase().includes(q) &&
+                !(r.vid || "").toLowerCase().includes(q) &&
+                !(r.conf || "").toLowerCase().includes(q)
+              ) return false;
+              return true;
+            })
+            .sort((a, b) => {
+              const av = a[nSortKey];
+              const bv = b[nSortKey];
+              if (typeof av === "string") return nSortDir === "asc" ? av.localeCompare(bv || "") : (bv || "").localeCompare(av);
+              const an = av == null ? -9999 : av;
+              const bn = bv == null ? -9999 : bv;
+              return nSortDir === "asc" ? (an - bn) : (bn - an);
+            });
+          $("#hca-neut-tbody", container).innerHTML = list.slice(0, 200).map((r, i) => {
+            const cls = r.pts_res >= 2.0 && r.z >= 1.5 ? "badge-pos" : r.pts_res <= -2.0 && r.z <= -1.5 ? "badge-neg" : "badge-neu";
+            const distStr = (r.my_mi != null && r.opp_mi != null) ? `${r.my_mi.toLocaleString()} vs ${r.opp_mi.toLocaleString()} mi` : "—";
+            return `<tr>
+              <td class="rank-num">${i + 1}</td>
+              <td>${teamLink(r.team, r.team_id, seasonForLinks, r.logo)}</td>
+              <td><strong>${venueLink(r.venue, null, r.vid)}</strong>${r.city ? `<div style="font-size:.72rem;color:var(--text-muted)">${esc(r.city)}</div>` : ""}</td>
+              <td class="num"><strong>${r.w}-${r.l}</strong> <span class="sub-rank">(${r.n})</span></td>
+              <td class="num"><span class="badge ${cls}">${r.pts_res >= 0 ? "+" : ""}${fmtDec(r.pts_res, 2)} pts</span></td>
+              <td class="num" style="font-size:.8rem;color:var(--text-muted)">${r.act_pts >= 0 ? "+" : ""}${fmtDec(r.act_pts, 1)} / ${r.exp_pts >= 0 ? "+" : ""}${fmtDec(r.exp_pts, 1)}</td>
+              <td class="num">${r.win_res_pp >= 0 ? "+" : ""}${fmtDec(r.win_res_pp, 1)}%</td>
+              <td class="num" style="font-size:.8rem;color:var(--text-muted)">${distStr}</td>
+              <td class="num">${fmtSigned(r.z, 1)}</td>
+            </tr>`;
+          }).join("") || `<tr><td colspan="9" class="empty-state">No neutral-site team/venue pairs match your filter.</td></tr>`;
+        };
+        $("#hca-n-search", container).addEventListener("input", (e) => { nSearch = e.target.value; drawNeutral(); });
+        $("#hca-n-mode", container).addEventListener("change", (e) => { nMode = e.target.value; drawNeutral(); });
+        $("#hca-n-min", container).addEventListener("change", (e) => { nMin = Number(e.target.value); drawNeutral(); });
+        container.querySelectorAll("#hca-neut-table thead th[data-nsort]").forEach((th) => {
+          th.addEventListener("click", () => {
+            const k = th.dataset.nsort;
+            if (nSortKey === k) nSortDir = nSortDir === "asc" ? "desc" : "asc";
+            else { nSortKey = k; nSortDir = (k === "team" || k === "venue" || k === "my_mi") ? "asc" : "desc"; }
+            drawNeutral();
+          });
+        });
+        drawNeutral();
+      }
+    }
+
+    container.querySelectorAll("[data-hcatab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        subTab = btn.dataset.hcatab;
+        container.querySelectorAll("[data-hcatab]").forEach((b) => b.classList.toggle("active", b.dataset.hcatab === subTab));
+        renderSubView();
+      });
+    });
+    renderSubView();
   }
 
   // ==================== LOCKS (3 CONSECUTIVE STOPS) & CRUNCH TIME ====================
@@ -5509,6 +5897,7 @@
       else if (page === "mascot") await renderMascotDetail(parts.slice(1).join("/"));
       else if (page === "travel") await renderTravelPage(parts[1], parts[2]);
       else if (page === "locks") await renderLocksPage(parts[1], parts[2]);
+      else if (page === "hca") await renderHcaPage();
       else if (page === "game") await renderGameChart(parts[1]);
       else if (page === "conferences") await renderConferences();
       else if (page === "conference") await renderConferenceDetail(parts[1], parts[2]);
@@ -5561,7 +5950,7 @@
         const page = raw.split("/")[0] || "rankings";
         const sharedPages = new Set([
           "rankings", "today", "yesterday", "conferences", "players",
-          "stats", "tourney", "bracketology", "tools", "data", "blog", "about", "travel", "locks",
+          "stats", "tourney", "bracketology", "tools", "data", "blog", "about", "travel", "locks", "hca",
         ]);
         const nextHash = page === "mascot" ? `#${raw}` : (sharedPages.has(page) ? `#${page}` : "#rankings");
         const baseHref = (el.getAttribute("href") || "./").split("#")[0];
