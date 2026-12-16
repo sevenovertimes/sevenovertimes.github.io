@@ -5465,8 +5465,8 @@
     "zip": "48309"
   },
   "248": {
-    "arena": "Hofheinz Pavilion",
-    "capacity": "8,479",
+    "arena": "Fertitta Center",
+    "capacity": "7,035",
     "city": "Houston",
     "coach": "Kelvin Sampson",
     "endowment": "$930M",
@@ -5475,8 +5475,8 @@
     "lon": -95.3625,
     "mascot": "Cougars",
     "men": {
-      "arena": "Hofheinz Pavilion",
-      "capacity": "8,479",
+      "arena": "Fertitta Center",
+      "capacity": "7,035",
       "mascot": "Cougars",
       "nil_budget": "$6M\u2013$9M",
       "twitter": "UHCougarMBK"

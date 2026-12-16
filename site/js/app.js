@@ -27,6 +27,8 @@
     coachHistory: null,     // data/coach_history.json
     coachingTrees: null,    // data/coaching_trees.json
     venuesIndex: null,      // data/venues_index.json
+    venuesById: null,       // Map(vid -> venue entry)
+    venuesByName: null,     // Map(lower name/alias -> venue entry)
     nbaDraft: null,         // data/nba_mock_draft.json (Men's current season)
     currentSeason: null,
     charts: [],             // active Chart.js instances to clean up on navigation
@@ -160,7 +162,21 @@
 
   async function getVenuesIndex() {
     if (state.venuesIndex) return state.venuesIndex;
-    state.venuesIndex = await fetchJson("data/venues_index.json").catch(() => ([]));
+    const list = await fetchJson("data/venues_index.json").catch(() => ([]));
+    state.venuesIndex = Array.isArray(list) ? list : [];
+    state.venuesById = new Map();
+    state.venuesByName = new Map();
+    for (const v of state.venuesIndex) {
+      if (v.id) state.venuesById.set(String(v.id).toLowerCase(), v);
+      if (v.venue) {
+        const vl = v.venue.toLowerCase();
+        if (!state.venuesByName.has(vl)) state.venuesByName.set(vl, v);
+      }
+      for (const al of v.aliases || []) {
+        const alLow = String(al).toLowerCase();
+        if (alLow && !state.venuesByName.has(alLow)) state.venuesByName.set(alLow, v);
+      }
+    }
     return state.venuesIndex;
   }
 
@@ -254,7 +270,6 @@
     "pepsi center": "Ball Arena",
     "time warner cable arena": "Spectrum Center",
     "chesapeake energy arena": "Paycom Center",
-    "ford center": "Paycom Center",
     "air canada centre": "Scotiabank Arena",
     "americanairlines arena": "Kaseya Center",
     "ftx arena": "Kaseya Center",
@@ -281,11 +296,17 @@
     return VENUE_ALIASES_JS[s.toLowerCase()] || s;
   }
 
-  function venueLink(rawLoc, labelOverride) {
-    if (!rawLoc) return "—";
-    const canon = normalizeVenueName(rawLoc);
-    if (!canon) return esc(rawLoc);
-    return `<a href="#venue/${encodeURIComponent(canon)}" title="View all-time game history at ${esc(canon)}">${esc(labelOverride || rawLoc)}</a>`;
+  function venueLink(rawLoc, labelOverride, vid) {
+    if (!rawLoc && !vid) return "—";
+    const canon = normalizeVenueName(rawLoc || "");
+    const resolved =
+      (vid && state.venuesById && state.venuesById.get(String(vid).toLowerCase())) ||
+      (canon && state.venuesByName && state.venuesByName.get(canon.toLowerCase())) ||
+      null;
+    const targetKey = vid || (resolved && resolved.id) || canon;
+    const tipName = (resolved && resolved.venue) || canon || rawLoc || targetKey;
+    if (!targetKey) return esc(labelOverride || rawLoc || "—");
+    return `<a href="#venue/${encodeURIComponent(targetKey)}" title="View all-time game history at ${esc(tipName)}">${esc(labelOverride || rawLoc || tipName)}</a>`;
   }
 
   function coachLink(name) {
@@ -659,7 +680,7 @@
         <div class="game-score">${isLive ? g.home_score : `<span class="sub-rank">Pred</span> ${g.pred_home}`}</div>
       </div>
       <div class="game-card-foot">
-        <span><strong>${esc(favName)}</strong> -${spread} (${(favProb * 100).toFixed(0)}%)${g.location ? ` · ${venueLink(g.location)}` : ""}</span>
+        <span><strong>${esc(favName)}</strong> -${spread} (${(favProb * 100).toFixed(0)}%)${g.location ? ` · ${venueLink(g.location, null, g.vid)}` : ""}</span>
         <span>${g.odds ? `Line: ${esc(g.odds)}` : ""}</span>
       </div>
     </div>`;
@@ -694,7 +715,7 @@
         <div class="game-score ${homeWon ? "winner" : ""}">${g.hs}</div>
       </div>
       <div class="game-card-foot">
-        <span>${g.loc ? venueLink(g.loc) : ""}</span>
+        <span>${g.loc ? venueLink(g.loc, null, g.vid) : ""}</span>
         ${g.chart ? `<a class="btn btn-secondary" style="padding:3px 9px;font-size:.75rem" href="#game/${g.id}">Win Prob Chart →</a>` : `<span>${g.pbp ? "PBP Scored" : "Margin Est."}</span>`}
       </div>
     </div>`;
@@ -1199,7 +1220,7 @@
     const nilCombined = [nilBudgetHtml, nilCollectiveHtml].filter(Boolean).join(`<span class="meta-sep"> · </span>`);
 
     const metaPills = [
-      arenaLabel ? `<div class="meta-item"><span class="meta-lbl">Arena</span><div class="meta-val"><strong>${meta.arena ? venueLink(meta.arena, arenaLabel) : esc(arenaLabel)}</strong></div></div>` : "",
+      arenaLabel ? `<div class="meta-item"><span class="meta-lbl">Arena</span><div class="meta-val"><strong>${meta.arena ? venueLink(meta.arena, arenaLabel, meta.arena_vid) : esc(arenaLabel)}</strong></div></div>` : "",
       coachName ? `<div class="meta-item"><span class="meta-lbl">Head Coach</span><div class="meta-val">${coachLink(coachName)}</div></div>` : "",
       schoolStatsParts.length ? `<div class="meta-item"><span class="meta-lbl">${schoolStatsLbl}</span><div class="meta-val">${schoolStatsParts.join(`<span class="meta-sep"> · </span>`)}</div></div>` : "",
       nilCombined ? `<div class="meta-item"><span class="meta-lbl">${IS_WOMEN ? "Est. WBB NIL" : "Est. MBB NIL"}</span><div class="meta-val">${nilCombined}</div></div>` : "",
@@ -1225,7 +1246,21 @@
 
     app.innerHTML = `
       <div class="toolbar" style="margin-bottom:12px">
-        <div><a href="#rankings">← Back to ${season - 1}-${String(season).slice(-2)} Rankings</a></div>
+        <div class="team-nav-left">
+          <a href="#rankings">← Back to ${season - 1}-${String(season).slice(-2)} Rankings</a>
+          <div class="team-switcher" id="team-switcher">
+            <button type="button" class="team-switcher-btn" id="team-switcher-btn" aria-haspopup="listbox" aria-expanded="false">
+              <span>Switch Team</span>
+              <span class="ts-caret">▾</span>
+            </button>
+            <div class="team-switcher-menu" id="team-switcher-menu" role="dialog" aria-label="Switch team">
+              <div class="team-switcher-search-wrap">
+                <input id="team-switcher-search" class="team-switcher-search" type="search" placeholder="Search team, conference, or #rank..." autocomplete="off" />
+              </div>
+              <div class="team-switcher-list" id="team-switcher-list" role="listbox"></div>
+            </div>
+          </div>
+        </div>
         <div class="toolbar-group">
           ${teamProspectCount ? `<a class="pill-btn pill-draft-jump" href="javascript:void(0)" id="jump-team-draft" style="text-decoration:none">${teamProspectCount} NBA Draft Prospect${teamProspectCount === 1 ? "" : "s"} ↓</a>` : ""}
           <a class="pill-btn" href="javascript:void(0)" id="jump-team-players" style="text-decoration:none">Player Stats ↓</a>
@@ -1537,7 +1572,7 @@
                     <td>${fmtDateShort(x.g.date)}</td>
                     <td>${x.siteLabel}</td>
                     <td>${x.oppObj ? teamLink(x.oppObj.team, x.oppObj.team_id, season, x.oppObj.logo) : esc(x.oppName)}</td>
-                    <td style="font-size:.8rem;color:var(--text-muted)">${x.g.loc ? venueLink(x.g.loc) : "—"}</td>
+                    <td style="font-size:.8rem;color:var(--text-muted)">${x.g.loc ? venueLink(x.g.loc, null, x.g.vid) : "—"}</td>
                     <td class="num">${legHtml}</td>
                     <td class="num" style="color:var(--text-muted)">${homeHtml}</td>
                   </tr>`;
@@ -1603,6 +1638,123 @@
         const el = $("#team-players-card");
         if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
       });
+    }
+
+    // Searchable Team Switcher Dropdown
+    if (window._teamSwitcherCleanup) {
+      window._teamSwitcherCleanup();
+      window._teamSwitcherCleanup = null;
+    }
+    const tsWrap = $("#team-switcher");
+    const tsBtn = $("#team-switcher-btn");
+    const tsInput = $("#team-switcher-search");
+    const tsList = $("#team-switcher-list");
+    if (tsWrap && tsBtn && tsInput && tsList) {
+      const sortedTeams = (data.teams || []).slice().sort((a, b) => a.team.localeCompare(b.team));
+      let filteredTeams = sortedTeams;
+      let activeIdx = -1;
+
+      const drawSwitcher = () => {
+        const q = (tsInput.value || "").trim().toLowerCase();
+        const qRank = q.startsWith("#") ? q.slice(1) : "";
+        filteredTeams = sortedTeams.filter((t) => {
+          if (!q) return true;
+          if (qRank && String(t.rank) === qRank) return true;
+          return (
+            t.team.toLowerCase().includes(q) ||
+            (t.conf || "").toLowerCase().includes(q) ||
+            `#${t.rank}`.includes(q)
+          );
+        });
+        if (!filteredTeams.length) {
+          activeIdx = -1;
+          tsList.innerHTML = `<div class="team-switcher-empty">No matching teams in ${season - 1}-${String(season).slice(-2)}.</div>`;
+          return;
+        }
+        if (activeIdx >= filteredTeams.length) activeIdx = 0;
+        if (activeIdx < 0 && q) activeIdx = 0;
+        tsList.innerHTML = filteredTeams
+          .map((t, idx) => {
+            const isCur = t.team_id === team.team_id;
+            const isAct = idx === activeIdx;
+            return `<button type="button" class="team-switcher-item${isCur ? " current" : ""}${isAct ? " active" : ""}" data-ts-tid="${t.team_id}" role="option" aria-selected="${isCur}">
+              <span class="team-switcher-item-main">
+                ${t.logo ? `<img src="${esc(t.logo)}" alt="" loading="lazy">` : ""}
+                <span class="team-switcher-item-name">${esc(t.team)}</span>
+              </span>
+              <span class="team-switcher-item-meta">#${t.rank} · ${esc(t.conf || "")}</span>
+            </button>`;
+          })
+          .join("");
+      };
+
+      const closeSwitcher = () => {
+        tsWrap.classList.remove("open");
+        tsBtn.setAttribute("aria-expanded", "false");
+      };
+      const openSwitcher = () => {
+        tsWrap.classList.add("open");
+        tsBtn.setAttribute("aria-expanded", "true");
+        activeIdx = -1;
+        tsInput.value = "";
+        drawSwitcher();
+        requestAnimationFrame(() => {
+          tsInput.focus();
+          const curEl = tsList.querySelector(".team-switcher-item.current");
+          if (curEl) curEl.scrollIntoView({ block: "center" });
+        });
+      };
+      const goToTeam = (tid) => {
+        closeSwitcher();
+        if (String(tid) !== String(team.team_id)) {
+          location.hash = `#team/${season}/${tid}`;
+        }
+      };
+
+      tsBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (tsWrap.classList.contains("open")) closeSwitcher();
+        else openSwitcher();
+      });
+      tsInput.addEventListener("input", () => {
+        activeIdx = 0;
+        drawSwitcher();
+      });
+      tsInput.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          closeSwitcher();
+          tsBtn.focus();
+        } else if (e.key === "ArrowDown") {
+          e.preventDefault();
+          if (filteredTeams.length) {
+            activeIdx = (activeIdx + 1) % filteredTeams.length;
+            drawSwitcher();
+            const act = tsList.querySelector(".team-switcher-item.active");
+            if (act) act.scrollIntoView({ block: "nearest" });
+          }
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (filteredTeams.length) {
+            activeIdx = activeIdx <= 0 ? filteredTeams.length - 1 : activeIdx - 1;
+            drawSwitcher();
+            const act = tsList.querySelector(".team-switcher-item.active");
+            if (act) act.scrollIntoView({ block: "nearest" });
+          }
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          const pick = filteredTeams[activeIdx >= 0 ? activeIdx : 0];
+          if (pick) goToTeam(pick.team_id);
+        }
+      });
+      tsList.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-ts-tid]");
+        if (btn) goToTeam(btn.dataset.tsTid);
+      });
+      const onDocClick = (e) => {
+        if (!tsWrap.contains(e.target)) closeSwitcher();
+      };
+      document.addEventListener("click", onDocClick);
+      window._teamSwitcherCleanup = () => document.removeEventListener("click", onDocClick);
     }
 
     if (teamRoster.length && $("#team-roster-tbody")) {
@@ -1897,7 +2049,7 @@
             id: String(found.id), season: state.currentSeason, date: found.date,
             home: found.home, home_id: found.home_id, home_score: found.hs, home_wp: found.h_wp != null ? found.h_wp : 0.5,
             away: found.away, away_id: found.away_id, away_score: found.as, away_wp: found.a_wp != null ? found.a_wp : 0.5,
-            neutral: found.neut, conf_game: found.conf, ot: found.ot, location: found.loc || "",
+            neutral: found.neut, conf_game: found.conf, ot: found.ot, location: found.loc || "", vid: found.vid || "",
             curve: [], box: { home: {}, away: {} }, wpa_leaders: [],
           };
         }
@@ -1907,6 +2059,7 @@
       app.innerHTML = `<div class="card empty-state">Game ${esc(gameId)} could not be loaded. <a href="#today">Back to Games</a></div>`;
       return;
     }
+    await getVenuesIndex().catch(() => {});
 
     const curve = g.curve || [];
     const bh = (g.box && g.box.home) || {};
@@ -1917,7 +2070,7 @@
       <div style="margin-bottom:12px"><a href="javascript:history.back()">← Back</a></div>
       <div class="card hero-card">
         <div>
-          <div style="font-size:.82rem;color:var(--text-muted)">${fmtDateShort(g.date)}${g.location ? ` · ${venueLink(g.location)}` : ""}${g.neutral ? ' · <span class="badge badge-neu">Neutral Site</span>' : ""}${g.conf_game ? " · Conference Game" : ""}</div>
+          <div style="font-size:.82rem;color:var(--text-muted)">${fmtDateShort(g.date)}${g.location ? ` · ${venueLink(g.location, null, g.vid)}` : ""}${g.neutral ? ' · <span class="badge badge-neu">Neutral Site</span>' : ""}${g.conf_game ? " · Conference Game" : ""}</div>
           <h1 style="margin:4px 0;font-size:1.6rem">
             <a href="#team/${g.season}/${g.away_id}">${esc(g.away)}</a> ${g.away_score}
             &nbsp;@&nbsp;
@@ -3338,7 +3491,20 @@
     setActiveNav("blog");
     $("#app").innerHTML = `
       <div class="card prose">
-        <h1 style="margin-top:0">Seven Overtimes Analytics Blog Archive</h1>
+        <h1 style="margin-top:0">SevenOvertimes Analytics Blog</h1>
+
+        <h3>What's New in the Relaunched SevenOvertimes — 12/16/2026</h3>
+        <p>Since bringing SevenOvertimes back with a modern automated pipeline covering nearly two decades of college basketball (2008–Present), we've rolled out a major wave of modeling, data, and usability upgrades across the site. Here's a quick tour of what's new:</p>
+        <ul>
+          <li><strong>v3 Cumulative Win Probability Rating Engine:</strong> The core ranking engine now uses a smooth, neutral-frame, elapsed-time-weighted play-by-play win probability surface paired with full-graph Logit-Ridge opponent adjustment—eliminating discrete A/B/C tier cliffs and single-step SOS loops. We also added automatic conference-game filtering (so early-season MTE matchups between conference foes don't inflate league records) and automatic play-by-play orientation checks to fix ESPN games where home and away scores are inverted in the raw feed.</li>
+          <li><strong>Full Women's College Basketball Coverage:</strong> Switch seamlessly between Men's and <a href="${IS_WOMEN ? "./" : "women/"}">Women's D1 basketball</a> using the top header toggle, complete with quarter-aware win probability models (2022–Present), dedicated rankings, schedules, player WPA, and league-specific arenas, coaches, mascots, and social links.</li>
+          <li><strong>Upgraded Team Pages, Player WPA &amp; NBA Draft Consensus:</strong> Every team page now features a searchable <strong>Switch Team</strong> dropdown, full-season interactive win-probability charts for every completed game, Q1–Q4 tournament resume &amp; conference bid projections, roster-level stats with an <strong>Overall vs. Conference-Only</strong> Player WPA toggle, consensus <strong>NBA Mock Draft</strong> prospect badges (Men's), and refreshed school profiles (IPEDS enrollment, endowment, apparel partner, and public-source NIL tiers).</li>
+          <li><strong>Defensive Locks, Crunch Time &amp; Distance Traveled:</strong> Play-by-play tracking now measures <strong>Locks</strong> (3 consecutive defensive stops) and <strong>Crunch Time</strong> performance (final 5 minutes or OT within 5 points), alongside realistic round-trip <strong>Distance Traveled</strong> logs that count multi-day tournament stays once on arrival while treating separate back-to-back road games as distinct trips home. Explore both on <a href="#stats">Team Stats</a> (now with All Stats, Four Factors, and Locks &amp; Travel views) and the <a href="#tools">Tools</a> leaderboards.</li>
+          <li><strong>Canonical Venue IDs &amp; NCAA Tournament Flags:</strong> Every physical arena now has a stable Venue ID that unifies historical name changes—such as <em>Hofheinz Pavilion → Fertitta Center</em>, <em>RBC Center / PNC Arena → Lenovo Center</em>, and <em>Qwest / CenturyLink → CHI Health Center Omaha</em>—while keeping same-name arenas in different cities cleanly separated. Venue pages now flag <strong>NCAA Tournament</strong> games by round and include <strong>NCAA Tourney only</strong>, <strong>Neutral only</strong>, and <strong>Conference only</strong> filters.</li>
+          <li><strong>New Discovery &amp; Archive Tools:</strong> Find nearby matchups on <a href="#today">Today's</a> and <a href="#yesterday">Yesterday's Games</a> with <strong>Games Near Me</strong> (by ZIP code or current location), dig into complete 2008–2026 <strong>NCAA Tournament History</strong>, trace <strong>Coach History &amp; Coaching Trees</strong>, compare <strong>Apparel Wars</strong>, and browse <strong>Mascot Rankings</strong>—all wrapped in a faster, cleaner mobile layout.</li>
+        </ul>
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:28px 0" />
 
         <h3>Updating Game Predictions for the 2017 Season — 11/6/2016</h3>
         <p>As long as I've been doing this site (since 2011), the rankings and game prediction methodology has followed six core steps: (1) creating win probabilities for any margin / time / team strength combination using historical play-by-play data; (2) computing a weighted average cumulative win probability for each game; (3) creating team rankings from average cumulative win probabilities; (4) computing Strength of Schedule (SOS) from opponents' ratings; (5) iterating rankings with SOS; and (6) predicting upcoming games from team ratings, site, and conference context.</p>
@@ -4780,7 +4946,7 @@
             <button class="pill-btn" data-vmode="neutral" type="button">Top Neutral Sites</button>
             <button class="pill-btn" data-vmode="ncaa" type="button">NCAA Tourney Sites</button>
             <button class="pill-btn" data-vmode="all" type="button">All Indexed Venues</button>
-            <input id="venue-search" class="input" type="search" placeholder="Search arena or city..." />
+            <input id="venue-search" class="input" type="search" placeholder="Search arena, former name, or city..." />
           </div>
         </div>
         <div class="table-wrap">
@@ -4798,20 +4964,32 @@
         if (mode === "nba" && !v.nba) return false;
         if (mode === "neutral" && v.neutral < 10) return false;
         if (mode === "ncaa" && !(v.ncaa > 0)) return false;
-        if (q && !v.venue.toLowerCase().includes(q) && !(v.city || "").toLowerCase().includes(q) && !(v.nba || "").toLowerCase().includes(q)) return false;
+        if (
+          q &&
+          !v.venue.toLowerCase().includes(q) &&
+          !(v.id || "").toLowerCase().includes(q) &&
+          !(v.city || "").toLowerCase().includes(q) &&
+          !(v.nba || "").toLowerCase().includes(q) &&
+          !(v.aliases || []).some((a) => a.toLowerCase().includes(q))
+        ) return false;
         return true;
       });
       if (mode === "neutral") list = list.slice().sort((a, b) => b.neutral - a.neutral || b.games - a.games);
       if (mode === "ncaa") list = list.slice().sort((a, b) => (b.ncaa || 0) - (a.ncaa || 0) || b.games - a.games);
-      $("#venues-tbody", container).innerHTML = list.slice(0, 120).map((v) => `<tr>
-        <td><strong>${venueLink(v.venue)}</strong></td>
+      $("#venues-tbody", container).innerHTML = list.slice(0, 150).map((v) => {
+        const fka = (v.aliases && v.aliases.length)
+          ? `<div style="font-size:.73rem;color:var(--text-muted)">fka ${esc(v.aliases.slice(0, 3).join(", "))}</div>`
+          : "";
+        return `<tr>
+        <td><strong>${venueLink(v.venue, null, v.id)}</strong>${fka}</td>
         <td>${esc(v.city || "—")}</td>
         <td>${v.nba ? `<span class="badge badge-pos">${esc(v.nba)}</span>` : (v.neutral >= 10 ? `<span class="badge badge-neu">Neutral Hotspot</span>` : (v.ncaa > 0 ? `<span class="badge badge-ncaa">NCAA Host</span>` : "Campus / Arena"))}</td>
         <td class="num"><strong>${v.games.toLocaleString()}</strong></td>
         <td class="num">${v.neutral.toLocaleString()}</td>
         <td class="num">${v.ncaa > 0 ? `<span class="badge badge-ncaa">${v.ncaa.toLocaleString()}</span>` : "—"}</td>
         <td>${v.first_season}–${v.last_season}</td>
-      </tr>`).join("") || `<tr><td colspan="7" class="empty-state">No venues found.</td></tr>`;
+      </tr>`;
+      }).join("") || `<tr><td colspan="7" class="empty-state">No venues found.</td></tr>`;
     }
     container.querySelectorAll("[data-vmode]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -4826,34 +5004,56 @@
 
   async function renderVenueDetail(venueParam) {
     setActiveNav("tools");
-    const target = normalizeVenueName(decodeURIComponent(venueParam || ""));
+    const rawParam = decodeURIComponent(venueParam || "").trim();
+    const rawLow = rawParam.toLowerCase();
     const [venues, allTourney] = await Promise.all([getVenuesIndex(), getTourneyHistory()]);
-    const vInfo = venues.find((v) => v.venue.toLowerCase() === target.toLowerCase());
+    // Resolve by canonical ID first, then exact name or historical alias (backwards-compatible with legacy URLs)
+    let vInfo = (state.venuesById && state.venuesById.get(rawLow)) || null;
+    if (!vInfo) {
+      const normParam = normalizeVenueName(rawParam).toLowerCase();
+      vInfo =
+        (state.venuesByName && (state.venuesByName.get(rawLow) || state.venuesByName.get(normParam))) ||
+        venues.find(
+          (v) =>
+            (v.id && v.id.toLowerCase() === rawLow) ||
+            v.venue.toLowerCase() === rawLow ||
+            v.venue.toLowerCase() === normParam ||
+            (v.aliases || []).some((a) => a.toLowerCase() === rawLow || a.toLowerCase() === normParam)
+        ) ||
+        null;
+    }
+    const targetId = vInfo && vInfo.id ? String(vInfo.id) : "";
+    const displayName = (vInfo && vInfo.venue) || normalizeVenueName(rawParam) || rawParam;
+    const aliasList = (vInfo && vInfo.aliases && vInfo.aliases.length) ? vInfo.aliases : [];
     const ncaaLookup = buildNcaaGameLookup(allTourney);
 
     $("#app").innerHTML = `
       <div style="margin-bottom:12px"><a href="javascript:history.back()">← Back</a> · <a href="#tools" onclick="window._openTool('venues')">Browse All NBA &amp; Neutral Venues</a></div>
       <div class="card hero-card">
         <div>
-          <h1 style="margin:0;font-size:1.65rem">${esc(target)}</h1>
+          <h1 style="margin:0;font-size:1.65rem">${esc(displayName)}</h1>
           <div style="color:var(--text-muted);margin-top:4px">
             ${vInfo && vInfo.city ? esc(vInfo.city) + " · " : ""}
             ${vInfo && vInfo.nba ? `<span class="badge badge-pos">${esc(vInfo.nba)}</span> · ` : ""}
             ${vInfo && vInfo.ncaa > 0 ? `<span class="badge badge-ncaa">${vInfo.ncaa} NCAA Tourney</span> · ` : ""}
             Scanning ${state.manifest.seasons.length} ${state.manifest.seasons.length === 1 ? "season" : "seasons"} (${getSeasonSpan()})...
           </div>
+          ${aliasList.length ? `<div style="font-size:.8rem;color:var(--text-muted);margin-top:4px">Formerly / also listed as: <strong>${esc(aliasList.join(" · "))}</strong></div>` : ""}
         </div>
       </div>
-      <div id="venue-detail-body"><div class="loading">Loading game archive for ${esc(target)}...</div></div>
+      <div id="venue-detail-body"><div class="loading">Loading game archive for ${esc(displayName)}...</div></div>
     `;
 
     const matches = [];
-    const targetLow = target.toLowerCase();
+    const displayLow = displayName.toLowerCase();
+    const aliasSet = new Set([displayLow, ...aliasList.map((a) => a.toLowerCase())]);
     for (const s of state.manifest.seasons) {
       const sd = await getSeason(s);
       for (const g of sd.games || []) {
-        if (!g.loc) continue;
-        if (normalizeVenueName(g.loc).toLowerCase() === targetLow) {
+        const isMatch = targetId
+          ? (g.vid ? g.vid === targetId : (g.loc && aliasSet.has(normalizeVenueName(g.loc).toLowerCase())))
+          : (g.loc && aliasSet.has(normalizeVenueName(g.loc).toLowerCase()));
+        if (isMatch) {
           const ncaaRound = g.ncaa
             ? normalizeNcaaRound(g.ncaa)
             : (ncaaLookup.get(`${s}|${g.home_id}|${g.date}`) || ncaaLookup.get(`${s}|${g.away_id}|${g.date}`) || "");
@@ -4901,7 +5101,7 @@
 
       ${topTeams.length ? `
         <div class="card" style="margin-bottom:18px">
-          <h3 class="section-title">Most Frequent Teams at ${esc(target)}</h3>
+          <h3 class="section-title">Most Frequent Teams at ${esc(displayName)}</h3>
           <div class="resume-pills">
             ${topTeams.map((t) => `<div class="resume-pill"><span class="meta-lbl">${esc(t.team)}</span><strong>${t.w}-${t.l}</strong></div>`).join("")}
           </div>
@@ -4926,6 +5126,7 @@
       </div>
     `;
 
+    const displayNorm = displayName.toLowerCase().replace(/[^a-z0-9]/g, "");
     function drawGames() {
       const q = ($("#v-filter").value || "").trim().toLowerCase();
       const neutOnly = $("#v-neut-only").checked;
@@ -4940,6 +5141,7 @@
           !g.home.toLowerCase().includes(q) &&
           !g.away.toLowerCase().includes(q) &&
           !String(g.season).includes(q) &&
+          !(g.loc && g.loc.toLowerCase().includes(q)) &&
           !(g.ncaaRound && (`ncaa tournament ${g.ncaaRound}`).toLowerCase().includes(q))
         ) return false;
         return true;
@@ -4951,8 +5153,13 @@
         if (g.ncaaRound) typeBits.push(formatNcaaBadge(g.ncaaRound));
         typeBits.push(g.neut ? '<span class="badge badge-neu">Neutral</span>' : "Home");
         if (g.conf) typeBits.push('<span class="badge badge-neu">Conf</span>');
+        const rawV = g.loc ? String(g.loc).replace(/\s*\([^()]*,\s*[A-Za-z ]+\)\s*$/, "").split(",")[0].trim() : "";
+        const rawNorm = rawV.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const histNote = (rawV && rawNorm && rawNorm !== displayNorm && aliasList.length)
+          ? `<div style="font-size:.71rem;color:var(--text-muted)" title="Historical venue name at game time">${esc(rawV)}</div>`
+          : "";
         return `<tr${g.ncaaRound ? ' class="ncaa-game-row"' : ""}>
-          <td>${fmtDateShort(g.date)}</td>
+          <td>${fmtDateShort(g.date)}${histNote}</td>
           <td>${g.season}</td>
           <td>${teamLink(g.away, g.away_id, g.season)} ${g.neut ? "vs." : "@"} ${teamLink(g.home, g.home_id, g.season)}</td>
           <td><strong>${g.as}–${g.hs}</strong>${g.ot ? ` (${g.ot}OT)` : ""}</td>

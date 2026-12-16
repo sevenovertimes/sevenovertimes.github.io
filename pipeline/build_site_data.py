@@ -27,6 +27,7 @@ from pipeline.model import (
     resolve_game_coords,
 )
 from pipeline.nba_draft import normalize_player_name
+from pipeline.venues import VenueResolver, parse_raw_location
 
 
 def _repair_archive_conf_records(obj: dict) -> None:
@@ -261,12 +262,14 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
     site_seasons_dir.mkdir(parents=True, exist_ok=True)
 
     school_meta, city_coords = load_geo_lookups()
+    venue_resolver = VenueResolver(school_meta)
 
     tourney_src = (DATA_DIR / "tourney_history.json") if cfg.use_men_archives else (DATA_DIR / "women" / "tourney_history.json")
     th_data = json.loads(tourney_src.read_text(encoding="utf-8")) if tourney_src.exists() else {}
     ncaa_game_lookup = _build_ncaa_game_lookup(th_data)
 
-    season_files = sorted(seasons_dir.glob("*.json"))
+    # Process newest -> oldest so latest venue names & city/state hints seed fallback IDs first
+    season_files = sorted(seasons_dir.glob("*.json"), reverse=True)
     available_seasons = []
     season_summaries = []
     enriched_seasons: dict[int, dict] = {}
@@ -279,7 +282,7 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
             continue
         obj = json.loads(sf.read_text(encoding="utf-8"))
         _enrich_season_resume_and_travel(obj, school_meta, city_coords, league=cfg.league)
-        # Tag NCAA Tournament games (from live ESPN notes or authoritative tourney_history archive)
+        # Tag NCAA Tournament games + canonical Venue ID (`vid`) on every game
         for g in obj.get("games") or []:
             if g.get("ncaa"):
                 g["ncaa"] = _normalize_ncaa_round(str(g["ncaa"]))
@@ -291,6 +294,21 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
                 )
                 if rnd:
                     g["ncaa"] = rnd
+            vid, _vn, _vc, _vnba = venue_resolver.resolve(
+                g.get("loc") or "",
+                home_team_id=g.get("home_id"),
+                is_neutral=bool(g.get("neut")),
+            )
+            if vid:
+                g["vid"] = vid
+        for g in obj.get("upcoming") or []:
+            vid, _vn, _vc, _vnba = venue_resolver.resolve(
+                g.get("location") or g.get("loc") or "",
+                home_team_id=g.get("home_id"),
+                is_neutral=bool(g.get("neutral") or g.get("neut")),
+            )
+            if vid:
+                g["vid"] = vid
         enriched_seasons[s_num] = obj
         available_seasons.append(s_num)
 
@@ -327,8 +345,8 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         if src.exists():
             shutil.copy2(src, client_model_dir / fname)
 
-    # Resolve league-specific school metadata (distinct Twitter handles, arenas/capacities, mascots, coaches, NIL)
-    merged_meta = _resolve_league_school_metadata(school_meta, cur_obj, cfg, current_season)
+    # Resolve league-specific school metadata (distinct Twitter handles, canonical arenas + arena_vid, mascots, coaches, NIL)
+    merged_meta = _resolve_league_school_metadata(school_meta, enriched_seasons, cfg, current_season, venue_resolver)
     (site_data_dir / "school_metadata.json").write_text(
         json.dumps(merged_meta, separators=(",", ":")), encoding="utf-8"
     )
@@ -340,7 +358,7 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         (site_data_dir / "tourney_history.json").write_text("{}", encoding="utf-8")
 
     # Build live coach_history.json + venues_index.json for this league
-    _build_coach_and_venue_indexes(enriched_seasons, cfg, current_season)
+    _build_coach_and_venue_indexes(enriched_seasons, cfg, current_season, venue_resolver)
 
     # Export Men's NBA Mock Draft consensus (matched to ESPN player IDs + school-verified)
     _write_nba_mock_draft(cur_obj, cfg)
@@ -375,6 +393,13 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
         def _with_coords(g: dict) -> dict:
             loc = g.get("location") or g.get("loc") or ""
             is_neut = bool(g.get("neutral") or g.get("neut"))
+            out_g = dict(g)
+            if not out_g.get("vid") and loc:
+                vid, _vn, _vc, _vnba = venue_resolver.resolve(
+                    loc, home_team_id=g.get("home_id"), is_neutral=is_neut
+                )
+                if vid:
+                    out_g["vid"] = vid
             xy = resolve_game_coords(
                 g.get("home_id"),
                 is_neut,
@@ -384,8 +409,9 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
                 league=cfg.league,
             )
             if xy:
-                return {**g, "lat": round(xy[0], 4), "lon": round(xy[1], 4)}
-            return dict(g)
+                out_g["lat"] = round(xy[0], 4)
+                out_g["lon"] = round(xy[1], 4)
+            return out_g
 
         # Enrich final games with team ranks and venue coordinates
         def _enrich_final(gl):
@@ -444,46 +470,76 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
     return manifest
 
 
-def _modal_home_venues(season_obj: dict | None) -> dict[str, tuple[str, int]]:
-    """Return {team_id_str: (modal_venue_name, game_count)} from non-neutral home games."""
-    if not season_obj:
-        return {}
-    counts: dict[str, Counter] = defaultdict(Counter)
-    for g in season_obj.get("games") or []:
-        if g.get("neut"):
-            continue
-        vname, _ = normalize_venue_name(g.get("loc") or "")
-        if vname and len(vname) >= 3:
-            counts[str(g.get("home_id"))][vname] += 1
-    return {tid: c.most_common(1)[0] for tid, c in counts.items() if c}
+def _modal_home_venues_by_id(
+    season_objs: list[dict],
+    venue_resolver: VenueResolver,
+) -> dict[str, tuple[str, str, int]]:
+    """
+    Return {team_id_str: (vid, canonical_venue_name, game_count)} from non-neutral home games.
+    Checks seasons in priority order (newest first): uses the first season where a team has >=3
+    non-neutral home games, else falls back to the combined counts across provided seasons.
+    """
+    per_season_counts: list[dict[str, Counter]] = []
+    combined: dict[str, Counter] = defaultdict(Counter)
+    vid_to_name: dict[str, str] = {}
+
+    for sobj in season_objs:
+        sc: dict[str, Counter] = defaultdict(Counter)
+        for g in (sobj or {}).get("games") or []:
+            if g.get("neut"):
+                continue
+            vid, vname, _vc, _vnba = venue_resolver.resolve(
+                g.get("loc") or "",
+                home_team_id=g.get("home_id"),
+                is_neutral=False,
+            )
+            if vid:
+                tid_s = str(g.get("home_id"))
+                sc[tid_s][vid] += 1
+                combined[tid_s][vid] += 1
+                if vid not in vid_to_name:
+                    vid_to_name[vid] = vname
+        per_season_counts.append(sc)
+
+    out: dict[str, tuple[str, str, int]] = {}
+    for tid_s, tot_c in combined.items():
+        chosen = None
+        for sc in per_season_counts:
+            if sc.get(tid_s):
+                top_vid, top_cnt = sc[tid_s].most_common(1)[0]
+                if top_cnt >= 3:
+                    chosen = (top_vid, vid_to_name.get(top_vid, ""), top_cnt)
+                    break
+        if chosen is None and tot_c:
+            top_vid, top_cnt = tot_c.most_common(1)[0]
+            chosen = (top_vid, vid_to_name.get(top_vid, ""), top_cnt)
+        if chosen:
+            out[tid_s] = chosen
+    return out
 
 
 def _resolve_league_school_metadata(
     school_meta: dict,
-    cur_obj: dict | None,
+    enriched_seasons: dict[int, dict],
     cfg: LeagueConfig,
     current_season: int,
+    venue_resolver: VenueResolver,
 ) -> dict:
     """
     Build clean league-specific school_metadata.json from master data/school_metadata.json.
     - Respects explicit `men` / `women` overrides for twitter, arena, capacity, mascot, coach, nil_budget, lat, lon.
     - Never leaks Men's-specific Twitter handles, coaches, or MBB NIL budgets onto Women's pages.
-    - Auto-detects differing Women's home arenas from actual ESPN home games when not explicitly overridden.
+    - Syncs each school's `arena` and `arena_vid` to its canonical current home venue so renamed/new
+      arenas (e.g. Houston Hofheinz -> Fertitta Center) always link to the full canonical venue history.
     """
     lg = cfg.league
     resolved: dict[str, dict] = {}
-
-    # For Women's auto-detection of differing home arenas, compare Women's vs Men's modal home venues
-    w_venues: dict[str, tuple[str, int]] = {}
-    m_venues: dict[str, tuple[str, int]] = {}
-    if lg == "women" and cur_obj:
-        w_venues = _modal_home_venues(cur_obj)
-        men_sf = DATA_DIR / "seasons" / f"{current_season}.json"
-        if men_sf.exists():
-            try:
-                m_venues = _modal_home_venues(json.loads(men_sf.read_text(encoding="utf-8")))
-            except Exception:
-                m_venues = {}
+    cur_obj = enriched_seasons.get(current_season)
+    recent_objs = [
+        enriched_seasons[s]
+        for s in sorted(enriched_seasons.keys(), reverse=True)[:2]
+    ]
+    actual_home_venues = _modal_home_venues_by_id(recent_objs, venue_resolver)
 
     for k, raw in (school_meta or {}).items():
         # Copy shared school attributes (excluding nested men/women sub-objects)
@@ -506,21 +562,40 @@ def _resolve_league_school_metadata(
             if lg_ov.get("lat") is not None and lg_ov.get("lon") is not None:
                 entry["lat"] = lg_ov["lat"]
                 entry["lon"] = lg_ov["lon"]
-
-            # Arena & capacity: explicit women override first, else auto-detect differing home arena
             if lg_ov.get("arena"):
                 entry["arena"] = lg_ov["arena"]
                 entry["capacity"] = lg_ov.get("capacity", "")
-            elif k in w_venues and k in m_venues:
-                wa, wc = w_venues[k]
-                ma, mc = m_venues[k]
-                if wc >= 3 and mc >= 3 and wa.lower() != ma.lower():
-                    entry["arena"] = wa
-                    entry["capacity"] = ""  # Do not display Men's arena capacity for a different Women's venue
+
+        # Resolve master/override arena to canonical vid, then reconcile with actual recent home venue
+        meta_arena = (entry.get("arena") or "").strip()
+        meta_vid, meta_cname, _mc, _mnba = (
+            venue_resolver.resolve(meta_arena, home_team_id=k, is_neutral=False)
+            if meta_arena and meta_arena.upper() != "TBD"
+            else ("", "", "", "")
+        )
+        explicit_w_arena = (lg == "women" and bool(lg_ov.get("arena")))
+        if not explicit_w_arena and k in actual_home_venues:
+            act_vid, act_name, act_cnt = actual_home_venues[k]
+            if act_cnt >= 3 or not meta_vid:
+                # If team moved to a different physical building than school_metadata.json, clear stale capacity
+                if meta_vid and act_vid != meta_vid:
+                    entry["capacity"] = ""
+                entry["arena"] = act_name
+                entry["arena_vid"] = act_vid
+            else:
+                entry["arena"] = meta_cname or meta_arena
+                entry["arena_vid"] = meta_vid
+        elif explicit_w_arena and "/" in meta_arena and k in actual_home_venues:
+            # Multi-venue display label (e.g. UConn WBB "Gampel Pavilion / PeoplesBank Arena"):
+            # keep custom label while linking to the primary home venue ID.
+            entry["arena_vid"] = actual_home_venues[k][0]
+        elif meta_vid:
+            entry["arena"] = meta_cname or meta_arena
+            entry["arena_vid"] = meta_vid
 
         resolved[k] = entry
 
-    # Overlay live current-season coaches from cur_obj
+    # Overlay live current-season coaches & ensure every active team has arena_vid
     if cur_obj:
         for t in cur_obj.get("teams") or []:
             k = str(t["team_id"])
@@ -528,6 +603,10 @@ def _resolve_league_school_metadata(
                 resolved[k] = {"school": t["team"]}
             if t.get("coach"):
                 resolved[k]["coach"] = t["coach"]
+            if not resolved[k].get("arena_vid") and k in actual_home_venues:
+                act_vid, act_name, _cnt = actual_home_venues[k]
+                resolved[k]["arena"] = act_name
+                resolved[k]["arena_vid"] = act_vid
 
     return resolved
 
@@ -670,6 +749,7 @@ def _build_coach_and_venue_indexes(
     enriched_seasons: dict[int, dict],
     cfg: LeagueConfig,
     current_season: int,
+    venue_resolver: VenueResolver,
 ) -> None:
     """Merge 2026+ live coaches into coach_history.json and build league venues_index.json."""
     # 1. Coach history + coaching trees
@@ -797,19 +877,25 @@ def _build_coach_and_venue_indexes(
                         "seed": seed_lookup.get((int(t["team_id"]), s_num)),
                     })
 
-        # Accumulate venue stats across all seasons
+        # Accumulate canonical venue stats keyed by stable venue ID (`vid`)
         for g in obj.get("games") or []:
-            vname, city_hint = normalize_venue_name(g.get("loc") or "")
-            if not vname or len(vname) < 3:
+            raw_loc = g.get("loc") or ""
+            vid, canon_name, canon_city, nba_tag = venue_resolver.resolve(
+                raw_loc,
+                home_team_id=g.get("home_id"),
+                is_neutral=bool(g.get("neut")),
+            )
+            if not vid:
                 continue
-            vs = venue_stats.get(vname)
+            raw_vname, _rc, _rs = parse_raw_location(raw_loc)
+            vs = venue_stats.get(vid)
             if vs is None:
-                nba_tag = NBA_ARENAS.get(vname, "")
-                if not nba_tag and "(Historic NBA)" in vname:
-                    nba_tag = "Historic NBA Arena"
                 vs = {
-                    "venue": vname,
-                    "city": city_hint,
+                    "id": vid,
+                    "venue": canon_name,
+                    "aliases": [],
+                    "_alias_seen": {canon_name.lower()},
+                    "city": canon_city,
                     "nba": nba_tag,
                     "games": 0,
                     "neutral": 0,
@@ -817,18 +903,30 @@ def _build_coach_and_venue_indexes(
                     "first_season": s_num,
                     "last_season": s_num,
                 }
-                venue_stats[vname] = vs
+                venue_stats[vid] = vs
+            else:
+                # Prefer the newest season's display name for fallback venues
+                if s_num > vs["last_season"] and canon_name and not venue_resolver.aliases_for(vid):
+                    vs["venue"] = canon_name
             vs["games"] += 1
             if g.get("neut"):
                 vs["neutral"] += 1
             if g.get("ncaa"):
                 vs["ncaa"] += 1
-            if city_hint and not vs["city"]:
-                vs["city"] = city_hint
+            if canon_city and not vs["city"]:
+                vs["city"] = canon_city
             if s_num < vs["first_season"]:
                 vs["first_season"] = s_num
             if s_num > vs["last_season"]:
                 vs["last_season"] = s_num
+            # Record meaningful historical/alternate venue names observed in game history
+            if raw_vname and raw_vname.lower() not in vs["_alias_seen"] and len(raw_vname) >= 3:
+                # Skip trivial case/punctuation/paren-only differences from current name
+                raw_norm = re.sub(r"[^a-z0-9]", "", raw_vname.lower())
+                cur_norm = re.sub(r"[^a-z0-9]", "", vs["venue"].lower())
+                if raw_norm != cur_norm and "(" not in raw_vname:
+                    vs["_alias_seen"].add(raw_vname.lower())
+                    vs["aliases"].append(raw_vname)
 
     for cname, rows in coach_hist.items():
         for r in rows:
@@ -853,16 +951,41 @@ def _build_coach_and_venue_indexes(
     else:
         (cfg.site_data_dir / "coaching_trees.json").write_text("{}", encoding="utf-8")
 
-    # Export top NBA arenas + top neutral-site venues + popular campus arenas + all NCAA tourney sites
+    # Finalize aliases (merge curated primary aliases + observed historical names) & export ALL canonical venues
+    venues_out = []
+    for vs in venue_stats.values():
+        cur_low = vs["venue"].lower()
+        cur_norm = re.sub(r"[^a-z0-9]", "", cur_low)
+        merged_aliases = []
+        seen_norms = {cur_norm}
+        for a in [*vs["aliases"], *venue_resolver.aliases_for(vs["id"])]:
+            if "(" in a and not a.endswith(")"):
+                continue
+            an = re.sub(r"[^a-z0-9]", "", a.lower())
+            if an and an not in seen_norms:
+                seen_norms.add(an)
+                merged_aliases.append(a)
+        rec = {
+            "id": vs["id"],
+            "venue": vs["venue"],
+            "city": vs["city"],
+            "nba": vs["nba"],
+            "games": vs["games"],
+            "neutral": vs["neutral"],
+            "ncaa": vs["ncaa"],
+            "first_season": vs["first_season"],
+            "last_season": vs["last_season"],
+        }
+        if merged_aliases:
+            rec["aliases"] = merged_aliases[:8]
+        venues_out.append(rec)
+
     venues_sorted = sorted(
-        venue_stats.values(),
+        venues_out,
         key=lambda v: (0 if v["nba"] else 1, -v["neutral"], -v["games"]),
     )
-    top_venues = venues_sorted[:250]
-    seen_venues = {v["venue"] for v in top_venues}
-    extra_ncaa_venues = [v for v in venues_sorted[250:] if v.get("ncaa", 0) > 0 and v["venue"] not in seen_venues]
     (cfg.site_data_dir / "venues_index.json").write_text(
-        json.dumps(top_venues + extra_ncaa_venues, separators=(",", ":")), encoding="utf-8"
+        json.dumps(venues_sorted, separators=(",", ":")), encoding="utf-8"
     )
 
 
