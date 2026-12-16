@@ -38,7 +38,7 @@ from pipeline.config import (
     WP_TIME_BUCKETS,
     get_league_config,
 )
-from pipeline.espn_client import SeasonCache
+from pipeline.espn_client import SeasonCache, normalize_pbp_orientation
 
 # Smooth neutral-frame Win Probability dispersion (points over 40-min regulation)
 SIGMA_40 = 14.5
@@ -123,6 +123,47 @@ def classify_conference_game(
         return True, f"Unreviewed November same-conf game ({hc})"
 
     return espn_flag, None
+
+
+def detect_ncaa_tournament_round(notes: str, date_str: str = "") -> str | None:
+    """Detect D1 NCAA Tournament games from ESPN scoreboard notes and return canonical round name."""
+    if not notes:
+        return None
+    if date_str and len(date_str) >= 7 and date_str[5:7] not in ("03", "04"):
+        return None
+    nl = str(notes).strip().lower()
+    if not nl:
+        return None
+    # Exclude other postseason tournaments and non-D1 championships
+    if any(
+        ex in nl
+        for ex in (
+            "nit", "wnit", "wbit", "cbi", "cit", "crown", "vegas 16",
+            "division ii", "division iii", "d-ii", "d-iii", "naia",
+        )
+    ):
+        return None
+    if not (
+        "ncaa" in nl
+        or "men's basketball championship" in nl
+        or "women's basketball championship" in nl
+    ):
+        return None
+    if "national championship" in nl or "championship game" in nl:
+        return "National Championship"
+    if "final four" in nl or "national semifinal" in nl:
+        return "Final Four"
+    if "elite 8" in nl or "elite eight" in nl or "regional final" in nl:
+        return "Elite 8"
+    if "sweet 16" in nl or "sweet sixteen" in nl or "regional semifinal" in nl:
+        return "Sweet 16"
+    if "round of 32" in nl or "2nd round" in nl or "second round" in nl:
+        return "Round of 32"
+    if "round of 64" in nl or "1st round" in nl or "first round" in nl:
+        return "Round of 64"
+    if "first four" in nl or "play-in" in nl:
+        return "First Four"
+    return "NCAA Tournament"
 
 
 def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -428,11 +469,14 @@ def apply_trip_chained_travel(
 ) -> None:
     """
     Compute realistic trip-chained round-trip travel itinerary for every D1 team in a season:
-      - Multi-day neutral tournament stays (e.g. Maui Invitational, Bahamas, NCAA weekends, <=4 days apart
+      - Multi-day tournament stays (e.g. Maui Invitational, Bahamas, NCAA weekends, <=4 days apart
         within 15 mi of previous venue) count the flight ONCE on arrival (`tleg='trip'`), and `0 mi`
         (`tleg='stay'`) for subsequent games at the same site, while preserving `from_home` distance!
-      - Multi-stop road swings (<=4 days apart between two road venues with no home game in between)
-        chain leg-to-leg (`tleg='swing'`) instead of flying back to campus in between.
+      - Inter-city road swings (`tleg='swing'`) are ONLY chained for genuine far-from-home regional
+        swings (<=3 days apart, <=250 mi hop between venues, both venues >=500 mi from campus, and
+        hop <= 40% of the shorter distance from campus — e.g. Hawaii playing San Diego -> LA or
+        coast-to-coast conference travel partners). All other back-to-back road games assume the
+        team returns home between games and count as separate trips.
       - Season `travel_miles` = total round-trip air/road miles flown (outbound + chained legs + return home).
       - Also stores `travel_oneway` (unique outbound/chained miles) and `travel_trips` (distinct trips).
     """
@@ -459,11 +503,20 @@ def apply_trip_chained_travel(
 
     stats_by_tid: dict[int, dict] = {}
     for tid in d1_ids:
-        home_xy = _school_lat_lon(school_meta.get(str(tid)), league=league)
         entries = sorted(team_games.get(tid) or [], key=lambda x: (x[0], x[1]))
+        home_xy = _school_lat_lon(school_meta.get(str(tid)), league=league)
+        if not home_xy:
+            # Fallback for newly-reclassified D1 schools missing school_metadata coords:
+            # infer campus coordinates from their non-neutral home games.
+            for _dt_str, _gid, _idx, g, is_home in entries:
+                if is_home and not g.get("neut") and g.get("loc"):
+                    home_xy = resolve_venue_coords(g.get("loc") or "", city_coords)
+                    if home_xy:
+                        break
 
         cur_xy = home_xy
         cur_date: datetime.date | None = None
+        prev_dist_home = 0.0
         on_road = False
         rt_miles = 0.0
         oneway_miles = 0.0
@@ -497,6 +550,7 @@ def apply_trip_chained_travel(
                 g[leg_key] = "home"
                 cur_xy = home_xy
                 cur_date = g_date
+                prev_dist_home = 0.0
                 on_road = False
                 continue
 
@@ -521,22 +575,30 @@ def apply_trip_chained_travel(
                 g[leg_key] = "local"
                 cur_xy = home_xy
                 cur_date = g_date
+                prev_dist_home = 0.0
                 on_road = False
                 continue
 
             gap_days = (g_date - cur_date).days if (g_date and cur_date) else 99
-            staying_on_road = on_road and (0 <= gap_days <= 4) and (cur_xy is not None)
+            hop = haversine_miles(cur_xy[0], cur_xy[1], game_xy[0], game_xy[1]) if (on_road and cur_xy is not None) else 99999.0
+            is_same_site_stay = on_road and (0 <= gap_days <= 4) and (hop < 15.0)
+            is_regional_swing = (
+                on_road
+                and (0 <= gap_days <= 3)
+                and (15.0 <= hop <= 250.0)
+                and (prev_dist_home >= 500.0)
+                and (dist_home >= 500.0)
+                and (hop <= 0.40 * min(prev_dist_home, dist_home))
+            )
 
-            if staying_on_road:
-                hop = haversine_miles(cur_xy[0], cur_xy[1], game_xy[0], game_xy[1])
-                if hop < 15.0:
-                    leg_mi = 0.0
-                    leg_tag = "stay"
-                else:
-                    leg_mi = round(hop, 1)
-                    leg_tag = "swing"
-                    rt_miles += leg_mi
-                    oneway_miles += leg_mi
+            if is_same_site_stay:
+                leg_mi = 0.0
+                leg_tag = "stay"
+            elif is_regional_swing:
+                leg_mi = round(hop, 1)
+                leg_tag = "swing"
+                rt_miles += leg_mi
+                oneway_miles += leg_mi
             else:
                 # Return home from previous trip before departing on new trip
                 if on_road and cur_xy:
@@ -556,6 +618,7 @@ def apply_trip_chained_travel(
 
             cur_xy = game_xy
             cur_date = g_date
+            prev_dist_home = dist_home
             on_road = True
 
         # Return flight home after final road/neutral game of the season
@@ -1093,6 +1156,21 @@ def compute_season(
     completed_games = [g for g in all_games if g["status"] == "post"]
     upcoming_games = [g for g in all_games if g["status"] in ("pre", "in")]
 
+    # Guard against ESPN PBP feeds with inverted homeScore/awayScore (including cached SQLite games)
+    pbp_swapped_cnt = 0
+    for g in completed_games:
+        gid = g["id"]
+        if gid in summaries:
+            plays, box, players = summaries[gid]
+            norm_plays = normalize_pbp_orientation(
+                plays, g["home_id"], g["away_id"], g["home_score"], g["away_score"]
+            )
+            if norm_plays is not plays:
+                summaries[gid] = (norm_plays, box, players)
+                pbp_swapped_cnt += 1
+    if pbp_swapped_cnt:
+        print(f"  [pbp] Corrected inverted ESPN homeScore/awayScore on {pbp_swapped_cnt} {cfg.league} games")
+
     # --- Compute Clean Neutral Time-Integrated Cumulative Win Probabilities ---
     wp_clean: dict[str, float] = {}
     pbp_flag: dict[str, int] = {}
@@ -1422,7 +1500,7 @@ def compute_season(
                     json.dumps(chart_obj, separators=(",", ":")), encoding="utf-8"
                 )
 
-        game_out_list.append({
+        game_rec = {
             "id": gid,
             "date": g["date"],
             "home": h_name,
@@ -1444,7 +1522,11 @@ def compute_season(
             "locks_a": g_locks_a,
             "crunch": g_crunch,
             "chart": 1 if (export_game_charts and gid in summaries and len(summaries[gid][0]) >= 30) else 0,
-        })
+        }
+        ncaa_round = detect_ncaa_tournament_round(g.get("notes") or "", g.get("date") or "")
+        if ncaa_round:
+            game_rec["ncaa"] = ncaa_round
+        game_out_list.append(game_rec)
 
     # --- Per-Team Roster Player Stats (all players on every D1 team, sorted by PPG desc) ---
     roster_by_tid: dict[int, list[dict]] = defaultdict(list)

@@ -161,10 +161,9 @@ def _enrich_season_resume_and_travel(obj: dict, school_meta: dict, city_coords: 
 
     _repair_archive_conf_records(obj)
 
-    # Always upgrade travel to v2_chained (fixes Maui/international MTEs & multi-day trip chaining!)
-    if obj.get("travel_model") != "v2_chained":
-        apply_trip_chained_travel(teams, games, school_meta, city_coords, league=league)
-        obj["travel_model"] = "v2_chained"
+    # Always compute v2_chained travel using the latest school_metadata.json & city_coords.json
+    apply_trip_chained_travel(teams, games, school_meta, city_coords, league=league)
+    obj["travel_model"] = "v2_chained"
 
     # Skip resume computation if already populated
     if teams[0].get("resume") is not None:
@@ -207,6 +206,46 @@ def _enrich_season_resume_and_travel(obj: dict, school_meta: dict, city_coords: 
         t["resume"] = resume_acc[t["team_id"]]
 
 
+_NCAA_ROUND_CANON: dict[str, str] = {
+    "play-in game": "Play-In",
+    "play-in": "Play-In",
+    "first four": "First Four",
+    "round of 64": "Round of 64",
+    "1st round": "Round of 64",
+    "first round": "Round of 64",
+    "round of 32": "Round of 32",
+    "2nd round": "Round of 32",
+    "second round": "Round of 32",
+    "sweet sixteen": "Sweet 16",
+    "sweet 16": "Sweet 16",
+    "elite eight": "Elite 8",
+    "elite 8": "Elite 8",
+    "final four": "Final Four",
+    "national championship game": "National Championship",
+    "national championship": "National Championship",
+}
+
+
+def _normalize_ncaa_round(raw_round: str) -> str:
+    s = (raw_round or "").strip()
+    if not s:
+        return "NCAA Tournament"
+    return _NCAA_ROUND_CANON.get(s.lower(), s)
+
+
+def _build_ncaa_game_lookup(th_data: dict) -> dict[tuple[int, str, str], str]:
+    """Return {(season, team_id_str, date_iso): canonical_round} from tourney_history.json."""
+    lookup: dict[tuple[int, str, str], str] = {}
+    for tid_s, tobj in (th_data or {}).items():
+        for g in tobj.get("games") or []:
+            s = g.get("season")
+            d = (g.get("date") or "").strip()
+            if not s or not d:
+                continue
+            lookup[(int(s), str(tid_s), d)] = _normalize_ncaa_round(g.get("round") or "")
+    return lookup
+
+
 def build_all(current_season: int | None = None, today: datetime.date | None = None, league: str = "men") -> dict:
     if today is None:
         today = datetime.date.today()
@@ -223,6 +262,10 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
 
     school_meta, city_coords = load_geo_lookups()
 
+    tourney_src = (DATA_DIR / "tourney_history.json") if cfg.use_men_archives else (DATA_DIR / "women" / "tourney_history.json")
+    th_data = json.loads(tourney_src.read_text(encoding="utf-8")) if tourney_src.exists() else {}
+    ncaa_game_lookup = _build_ncaa_game_lookup(th_data)
+
     season_files = sorted(seasons_dir.glob("*.json"))
     available_seasons = []
     season_summaries = []
@@ -236,6 +279,18 @@ def build_all(current_season: int | None = None, today: datetime.date | None = N
             continue
         obj = json.loads(sf.read_text(encoding="utf-8"))
         _enrich_season_resume_and_travel(obj, school_meta, city_coords, league=cfg.league)
+        # Tag NCAA Tournament games (from live ESPN notes or authoritative tourney_history archive)
+        for g in obj.get("games") or []:
+            if g.get("ncaa"):
+                g["ncaa"] = _normalize_ncaa_round(str(g["ncaa"]))
+            else:
+                d_str = g.get("date") or ""
+                rnd = (
+                    ncaa_game_lookup.get((s_num, str(g.get("home_id", "")), d_str))
+                    or ncaa_game_lookup.get((s_num, str(g.get("away_id", "")), d_str))
+                )
+                if rnd:
+                    g["ncaa"] = rnd
         enriched_seasons[s_num] = obj
         available_seasons.append(s_num)
 
@@ -758,6 +813,7 @@ def _build_coach_and_venue_indexes(
                     "nba": nba_tag,
                     "games": 0,
                     "neutral": 0,
+                    "ncaa": 0,
                     "first_season": s_num,
                     "last_season": s_num,
                 }
@@ -765,6 +821,8 @@ def _build_coach_and_venue_indexes(
             vs["games"] += 1
             if g.get("neut"):
                 vs["neutral"] += 1
+            if g.get("ncaa"):
+                vs["ncaa"] += 1
             if city_hint and not vs["city"]:
                 vs["city"] = city_hint
             if s_num < vs["first_season"]:
@@ -795,13 +853,16 @@ def _build_coach_and_venue_indexes(
     else:
         (cfg.site_data_dir / "coaching_trees.json").write_text("{}", encoding="utf-8")
 
-    # Export top NBA arenas + top neutral-site venues + popular campus arenas for Venues hub
+    # Export top NBA arenas + top neutral-site venues + popular campus arenas + all NCAA tourney sites
     venues_sorted = sorted(
         venue_stats.values(),
         key=lambda v: (0 if v["nba"] else 1, -v["neutral"], -v["games"]),
     )
+    top_venues = venues_sorted[:250]
+    seen_venues = {v["venue"] for v in top_venues}
+    extra_ncaa_venues = [v for v in venues_sorted[250:] if v.get("ncaa", 0) > 0 and v["venue"] not in seen_venues]
     (cfg.site_data_dir / "venues_index.json").write_text(
-        json.dumps(venues_sorted[:250], separators=(",", ":")), encoding="utf-8"
+        json.dumps(top_venues + extra_ncaa_venues, separators=(",", ":")), encoding="utf-8"
     )
 
 

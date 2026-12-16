@@ -384,6 +384,30 @@ table.data-table tbody tr:hover {
 .badge-neg { background: var(--red-soft); color: var(--red); }
 .badge-neu { background: var(--accent-soft); color: var(--accent); }
 .badge-live { background: #dc2626; color: #fff; animation: pulse 1.5s infinite; }
+.badge-ncaa {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+  white-space: nowrap;
+}
+.badge-ncaa-marquee {
+  background: #fde68a;
+  color: #78350f;
+  border: 1px solid #d97706;
+  white-space: nowrap;
+}
+.data-table tbody tr.ncaa-game-row {
+  background: #fffdf5;
+}
+.data-table tbody tr.ncaa-game-row:hover {
+  background: #fef9e7;
+}
+.venue-type-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
 
 /* NBA Mock Draft Projection Badges */
 .badge-draft-top5 {
@@ -972,4 +996,160 @@ a.kpi-card-link:hover {
 }
 a.kpi-card-link:hover .kpi-value {
   color: var(--accent);
+}
+
+/* Team Stats Dense Multi-Column Table */
+.stats-toolbar .section-title {
+  margin-bottom: 0;
+}
+.stats-controls .input {
+  width: 175px;
+}
+.stats-scroll-hint {
+  display: none;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin: -4px 0 6px;
+}
+.stats-table-shell.has-overflow .stats-scroll-hint {
+  display: block;
+}
+.stats-table-frame {
+  position: relative;
+}
+.stats-table-shell.can-scroll-right .stats-table-frame::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 28px;
+  pointer-events: none;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: linear-gradient(to left, rgba(15, 23, 42, 0.12), rgba(15, 23, 42, 0));
+  z-index: 4;
+}
+
+table.stats-table {
+  font-size: 0.8rem;
+}
+table.stats-table thead th {
+  font-size: 0.69rem;
+  letter-spacing: 0.02em;
+  padding: 9px 5px;
+}
+table.stats-table tbody td {
+  padding: 7px 5px;
+}
+table.stats-table thead th:first-child,
+table.stats-table tbody td:first-child {
+  padding-left: 10px;
+}
+table.stats-table thead th.st-col-travel,
+table.stats-table tbody td.st-col-travel,
+table.stats-table thead th:last-child,
+table.stats-table tbody td:last-child {
+  padding-right: 10px;
+}
+table.stats-table .st-col-rk {
+  width: 36px;
+  min-width: 36px;
+}
+table.stats-table .team-cell {
+  gap: 5px;
+}
+table.stats-table .team-logo {
+  width: 18px;
+  height: 18px;
+}
+table.stats-table .st-col-conf {
+  font-size: 0.76rem;
+}
+table.stats-table .sub-rank {
+  font-size: 0.68rem;
+  margin-left: 3px;
+}
+
+/* Column group toggles on Team Stats */
+table.stats-table .st-lt-only {
+  display: none;
+}
+table.stats-table.stats-view-ff .st-lt {
+  display: none;
+}
+table.stats-table.stats-view-lt .st-ff {
+  display: none;
+}
+table.stats-table.stats-view-lt .st-lt-only {
+  display: table-cell;
+}
+
+/* Pin Rk + Team on the left when horizontal overflow occurs (narrower screens) */
+.stats-table-shell.has-overflow table.stats-table .st-col-rk,
+.stats-table-shell.has-overflow table.stats-table .st-col-team {
+  position: sticky;
+  z-index: 2;
+}
+.stats-table-shell.has-overflow table.stats-table thead .st-col-rk,
+.stats-table-shell.has-overflow table.stats-table thead .st-col-team {
+  z-index: 4;
+  background: var(--surface-alt);
+}
+.stats-table-shell.has-overflow table.stats-table tbody .st-col-rk,
+.stats-table-shell.has-overflow table.stats-table tbody .st-col-team {
+  background: var(--surface);
+}
+.stats-table-shell.has-overflow table.stats-table tbody tr:hover .st-col-rk,
+.stats-table-shell.has-overflow table.stats-table tbody tr:hover .st-col-team {
+  background: var(--accent-soft);
+}
+.stats-table-shell.has-overflow table.stats-table .st-col-rk {
+  left: 0;
+}
+.stats-table-shell.has-overflow table.stats-table .st-col-team {
+  left: 36px;
+}
+.stats-table-shell.can-scroll-left table.stats-table .st-col-team {
+  box-shadow: 4px 0 6px -4px rgba(15, 23, 42, 0.22);
+}
+
+@media (max-width: 768px) {
+  .stats-toolbar .section-title {
+    font-size: 1.05rem;
+  }
+  .stats-controls {
+    width: 100%;
+  }
+  .stats-view-pills {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .stats-view-pills::-webkit-scrollbar {
+    display: none;
+  }
+  .stats-view-pills .pill-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 4px 10px;
+    font-size: 0.76rem;
+  }
+  .stats-controls .input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    padding: 6px 8px;
+    font-size: 0.82rem;
+  }
+  .stats-controls .select {
+    max-width: 138px;
+    padding: 6px 6px;
+    font-size: 0.8rem;
+  }
+  .stats-table-shell.has-overflow table.stats-table .st-col-team .team-cell span {
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }

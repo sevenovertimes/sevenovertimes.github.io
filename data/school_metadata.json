@@ -1190,8 +1190,8 @@
     "coach": "Mark Schmidt",
     "endowment": "$70M",
     "enrollment": "1,803",
-    "lat": 29.9504,
-    "lon": -90.1236,
+    "lat": 42.0789,
+    "lon": -78.4836,
     "mascot": "Bonnies",
     "men": {
       "arena": "Reilly Center",
@@ -1210,7 +1210,7 @@
     "women": {
       "mascot": "Bonnies"
     },
-    "zip": "70118"
+    "zip": "14778"
   },
   "183": {
     "arena": "JMA Wireless Dome",
@@ -3278,8 +3278,8 @@
     "coach": "Bryce Drew",
     "endowment": "",
     "enrollment": "62,424",
-    "lat": 41.8351,
-    "lon": -71.3971,
+    "lat": 33.5117,
+    "lon": -112.1268,
     "mascot": "Antelopes",
     "men": {
       "arena": "Antelope Gymnasium",
@@ -3299,7 +3299,7 @@
       "mascot": "Lopes",
       "twitter": "GCU_WBB"
     },
-    "zip": "02906"
+    "zip": "85017"
   },
   "2261": {
     "arena": "Hampton University Convocation Center",
@@ -3981,8 +3981,8 @@
     "coach": "Griff Aldrich",
     "endowment": "$73M",
     "enrollment": "3,525",
-    "lat": 36.8362,
-    "lon": -76.344,
+    "lat": 37.2977,
+    "lon": -78.3958,
     "mascot": "Lancers",
     "men": {
       "arena": "Willet Hall",
@@ -4001,7 +4001,7 @@
     "women": {
       "mascot": "Lancers"
     },
-    "zip": "23707"
+    "zip": "23909"
   },
   "2348": {
     "arena": "Samuel M. Thomas Assembly Center",
@@ -5007,14 +5007,25 @@
     "zip": "89557"
   },
   "2441": {
+    "arena": "Jeffery P. Hazell Athletics Center",
+    "capacity": "1,000",
+    "city": "West Haven",
+    "lat": 41.2896,
+    "lon": -72.9614,
     "mascot": "Chargers",
     "men": {
+      "arena": "Jeffery P. Hazell Athletics Center",
+      "capacity": "1,000",
       "mascot": "Chargers"
     },
     "school": "New Haven",
+    "state": "CT",
     "women": {
+      "arena": "Jeffery P. Hazell Athletics Center",
+      "capacity": "1,000",
       "mascot": "Chargers"
-    }
+    },
+    "zip": "06516"
   },
   "2443": {
     "arena": "Lakefront Arena",
@@ -5286,8 +5297,8 @@
     "coach": "Mark Montgomery",
     "endowment": "$76M",
     "enrollment": "12,247",
-    "lat": 42.4698,
-    "lon": -92.3095,
+    "lat": 41.9333,
+    "lon": -88.7848,
     "mascot": "Huskies",
     "men": {
       "arena": "McLeod Center",
@@ -5306,7 +5317,7 @@
     "women": {
       "mascot": "Huskies"
     },
-    "zip": "50614"
+    "zip": "60115"
   },
   "2460": {
     "arena": "McLeod Center",
@@ -7754,14 +7765,25 @@
     "zip": "84408"
   },
   "2697": {
+    "arena": "UWF Field House",
+    "capacity": "1,200",
+    "city": "Pensacola",
+    "lat": 30.5472,
+    "lon": -87.222,
     "mascot": "Argonauts",
     "men": {
+      "arena": "UWF Field House",
+      "capacity": "1,200",
       "mascot": "Argonauts"
     },
     "school": "West Florida",
+    "state": "FL",
     "women": {
+      "arena": "UWF Field House",
+      "capacity": "1,200",
       "mascot": "Argonauts"
-    }
+    },
+    "zip": "32514"
   },
   "2698": {
     "arena": "The Coliseum",
@@ -9150,8 +9172,8 @@
     "coach": "Todd Phillips",
     "endowment": "$61M",
     "enrollment": "28,120",
-    "lat": 41.6412,
-    "lon": -111.8966,
+    "lat": 40.2788,
+    "lon": -111.7145,
     "mascot": "Wolverines",
     "men": {
       "arena": "Dee Glen Smith Spectrum",
@@ -9170,7 +9192,7 @@
     "women": {
       "mascot": "Wolverines"
     },
-    "zip": "84322"
+    "zip": "84058"
   },
   "309": {
     "arena": "Cajundome",

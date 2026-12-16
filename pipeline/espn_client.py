@@ -242,6 +242,68 @@ def fetch_scoreboard_date(session: requests.Session, date_obj: datetime.date, le
     return games
 
 
+def normalize_pbp_orientation(
+    plays: list[list],
+    home_id: int,
+    away_id: int,
+    final_hs: int | None = None,
+    final_as: int | None = None,
+) -> list[list]:
+    """
+    Detect and fix ESPN play-by-play feeds where homeScore/awayScore are swapped
+    relative to the game's home_id/away_id and official final score.
+    Play tuple: [period, mins_left, margin, home_score, away_score, team_id, player_id, text].
+    """
+    if not plays:
+        return plays
+
+    aligned = 0
+    inverted = 0
+    prev_h = 0
+    prev_a = 0
+    for p in plays:
+        if len(p) < 6:
+            continue
+        hs = _safe_int(p[3], 0)
+        as_ = _safe_int(p[4], 0)
+        tid = _safe_int(p[5], 0)
+        dh = hs - prev_h
+        da = as_ - prev_a
+        if dh > 0 and da == 0:
+            if home_id and tid == home_id:
+                aligned += 1
+            elif away_id and tid == away_id:
+                inverted += 1
+        elif da > 0 and dh == 0:
+            if away_id and tid == away_id:
+                aligned += 1
+            elif home_id and tid == home_id:
+                inverted += 1
+        prev_h, prev_a = hs, as_
+
+    should_swap = False
+    if (aligned + inverted) >= 5 and inverted > aligned * 2:
+        should_swap = True
+    elif (
+        final_hs is not None
+        and final_as is not None
+        and final_hs != final_as
+        and inverted >= aligned
+    ):
+        last_h = _safe_int(plays[-1][3], 0)
+        last_a = _safe_int(plays[-1][4], 0)
+        if last_h == final_as and last_a == final_hs:
+            should_swap = True
+
+    if not should_swap:
+        return plays
+
+    return [
+        [p[0], p[1], _safe_int(p[4], 0) - _safe_int(p[3], 0), p[4], p[3], *p[5:]]
+        for p in plays
+    ]
+
+
 def fetch_game_summary(session: requests.Session, game_id: str, league: str = "men") -> dict | None:
     """Fetch full game summary (PBP, boxscore team stats, player stats, ESPN WP) for a game."""
     cfg = get_league_config(league)
@@ -252,9 +314,11 @@ def fetch_game_summary(session: requests.Session, game_id: str, league: str = "m
     resp.raise_for_status()
     data = resp.json()
 
-    # Determine home/away team IDs from header
+    # Determine home/away team IDs and official scores from header
     header_comps = (data.get("header") or {}).get("competitions") or []
     home_id = away_id = 0
+    home_score_hdr: int | None = None
+    away_score_hdr: int | None = None
     neutral = 0
     conf_game = 0
     if header_comps:
@@ -264,8 +328,12 @@ def fetch_game_summary(session: requests.Session, game_id: str, league: str = "m
         for c in hc.get("competitors") or []:
             if c.get("homeAway") == "home":
                 home_id = _safe_int(c.get("id"))
+                if c.get("score") is not None:
+                    home_score_hdr = _safe_int(c.get("score"), 0)
             elif c.get("homeAway") == "away":
                 away_id = _safe_int(c.get("id"))
+                if c.get("score") is not None:
+                    away_score_hdr = _safe_int(c.get("score"), 0)
 
     # 1. Play-by-play
     # Compact tuple per play: [period, mins_left, margin, home_score, away_score, team_id, player_id, text]
@@ -282,6 +350,10 @@ def fetch_game_summary(session: requests.Session, game_id: str, league: str = "m
         pid = _safe_int(((parts[0].get("athlete") or {}).get("id") if parts else 0), 0)
         txt = (p.get("text") or "").strip()[:140]
         plays_out.append([per, mins_left, margin, hs, as_, tid, pid, txt])
+
+    plays_out = normalize_pbp_orientation(
+        plays_out, home_id, away_id, home_score_hdr, away_score_hdr
+    )
 
     # 2. Team boxscore stats
     box_teams = {}
