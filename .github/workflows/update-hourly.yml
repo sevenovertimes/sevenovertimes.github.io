@@ -20,17 +20,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  update-and-deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: "pip"
@@ -39,7 +36,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Restore ESPN SQLite cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             data/raw_cache
@@ -67,13 +64,20 @@ jobs:
           fi
 
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Upload static site artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: "site"
 
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry_1.outputs.page_url || steps.deployment_retry_2.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Wait for Pages artifact indexing
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -91,4 +95,28 @@ jobs:
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Wait before retrying Pages deployment (attempt 2)
+        if: steps.deployment.outcome == 'failure'
+        run: |
+          echo "Initial GitHub Pages deployment failed; waiting 20s before retry 1..."
+          sleep 20
+
+      - name: Retry Deploy to GitHub Pages (attempt 2)
+        id: deployment_retry_1
+        if: steps.deployment.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Wait before retrying Pages deployment (attempt 3)
+        if: steps.deployment.outcome == 'failure' && steps.deployment_retry_1.outcome == 'failure'
+        run: |
+          echo "Retry 1 of GitHub Pages deployment failed; waiting 45s before final retry..."
+          sleep 45
+
+      - name: Retry Deploy to GitHub Pages (attempt 3)
+        id: deployment_retry_2
+        if: steps.deployment.outcome == 'failure' && steps.deployment_retry_1.outcome == 'failure'
+        uses: actions/deploy-pages@v5
