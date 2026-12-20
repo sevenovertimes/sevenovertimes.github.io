@@ -3499,9 +3499,121 @@
 
   function renderBlog() {
     setActiveNav("blog");
+    const wbb = IS_WOMEN ? "" : "women/";
     $("#app").innerHTML = `
       <div class="card prose">
         <h1 style="margin-top:0">SevenOvertimes Analytics Blog</h1>
+
+        <h3>Players Era Women's Showcase Recap: What CumeWP Revealed in Vegas (Plus Session 2 Picks) — 12/20/2026</h3>
+        <p>Saturday's opening session of the 2026 Players Era Women's Basketball Showcase at <a href="${wbb}#venue/michelob-ultra-arena">Michelob ULTRA Arena</a> packed six of the nation's top 17 teams into one Las Vegas tripleheader. All three favorites won—<strong><a href="${wbb}#team/2027/251">#3 Texas</a></strong>, <strong><a href="${wbb}#team/2027/2579">#1 South Carolina</a></strong>, and <strong><a href="${wbb}#team/2027/30">#4 USC</a></strong>—and all three beat Seven Overtimes' pre-game expected Cumulative Win Probability (<code>CumeWP</code>). Just as importantly, the slate delivered a textbook example of why play-by-play win probability tells a sharper story than the final margin alone.</p>
+
+        <p><strong>1. How Session 1 Played Out vs. Expectation</strong></p>
+        <div class="table-wrap" style="margin:10px 0 14px">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Matchup</th>
+                <th>Pre-Game (7OT / Vegas)</th>
+                <th>Final</th>
+                <th class="num">CumeWP (vs. Exp)</th>
+                <th>7OT Rating Move</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><a href="${wbb}#game/401915935"><strong>#3 Texas</strong> vs. #13 Duke</a></td>
+                <td><code>TEX −6.5</code> (69.6%) / <code>−8.5</code></td>
+                <td><strong>84–80</strong> (+4)</td>
+                <td class="num"><strong>82.6%</strong> <span class="badge badge-pos">+13.0%</span></td>
+                <td>TEX <code>+0.0017</code> (#3)<br>DUKE <code>−0.0061</code> (#13→#17)</td>
+              </tr>
+              <tr>
+                <td><a href="${wbb}#game/401915936"><strong>#1 S. Carolina</strong> vs. #10 UCLA</a></td>
+                <td><code>SC −7.5</code> (72.1%) / <code>−13.5</code></td>
+                <td><strong>80–65</strong> (+15)</td>
+                <td class="num"><strong>78.4%</strong> <span class="badge badge-pos">+6.3%</span></td>
+                <td>SC <code>+0.0006</code> (#1)<br>UCLA <code>−0.0022</code> (#10)</td>
+              </tr>
+              <tr>
+                <td><a href="${wbb}#game/401915937"><strong>#4 USC</strong> vs. #6 Notre Dame</a></td>
+                <td><code>USC −0.6</code> (51.9%) / <code>−4.5</code></td>
+                <td><strong>86–75</strong> (+11)</td>
+                <td class="num"><strong>87.2%</strong> <span class="badge badge-pos">+35.4%</span></td>
+                <td>USC <code>+0.0065</code> (#4)<br>ND <code>−0.0098</code> (#6→#7)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul>
+          <li><strong><a href="${wbb}#game/401915937">USC 86, Notre Dame 75</a> — The Night's Biggest Overperformance (<code>+35.4%</code> CumeWP vs. Exp):</strong> Entering Saturday, Seven Overtimes saw this as a virtual coin flip (<code>USC −0.6</code>, <code>51.9%</code> expected CumeWP). Instead, USC never trailed, raced ahead <code>50–34</code> early in the third quarter, and posted a commanding <code>87.2%</code> CumeWP—handing previously unbeaten Notre Dame its first loss. Even after JuJu Watkins fouled out with 2:38 left and Notre Dame trimmed the deficit to <code>71–68</code>, USC closed on a <code>15–7</code> surge. The win vaulted USC (<code>0.9496</code>, <code>+0.0065</code>) right onto #3 Texas's heels (<code>0.9512</code>) and nudged Notre Dame down a spot (<code>#6 → #7</code>).</li>
+          <li><strong><a href="${wbb}#game/401915935">Texas 84, Duke 80</a> — The Scoreboard Illusion (<code>+13.0%</code> CumeWP Despite Missing the Spread):</strong> On the scoreboard, Texas won by just four as an 8.5-point Vegas / 6.5-point 7OT favorite. Under the hood, this was a dominant middle stretch from the Longhorns: after trailing 37–36 at halftime, Texas blitzed Duke <code>31–14</code> in Q3, stretched the lead to <strong>19</strong> in the fourth, forced <strong>28 Duke turnovers</strong> (32 points off TOs), and won Defensive Locks <code>6–4</code>. Duke's furious late <code>19–3</code> charge made it <code>80–79</code> with 29 seconds left before Madison Booker calmly buried four straight free throws—explaining why Texas still posted an <code>82.6%</code> CumeWP and actually <em>gained</em> rating (<code>+0.0017</code>) while Duke dropped four spots (<code>#13 → #17</code>).</li>
+          <li><strong><a href="${wbb}#game/401915936">South Carolina 80, UCLA 65</a> — Methodical National Title Rematch (<code>+6.3%</code> CumeWP):</strong> Avenging April's 79–51 championship loss to UCLA, #1 South Carolina cleared both the 7OT spread (<code>−7.5</code>) and Vegas's hefty <code>−13.5</code> line without ever entering Crunch Time. The Gamecocks bullied UCLA <code>50–32</code> in the paint, won Defensive Locks <code>7–3</code>, held leading Bruins scorer Sienna Betts to a single point, and snuffed out UCLA's lone Q3 threat (within two at 3:08) with an <code>8–2</code> quarter-ending run and a <code>23–16</code> fourth.</li>
+        </ul>
+
+        <p><strong>2. Who Played the Best in Vegas?</strong></p>
+        <ul>
+          <li><strong>Best Team Performance — <a href="${wbb}#team/2027/30">USC</a>:</strong> Posting the highest CumeWP of the night (<code>87.2%</code>) against the highest-rated defeated opponent (unbeaten pre-game <code>#6</code> Notre Dame) makes USC the easy pick. The Trojans owned the glass <code>54–43</code> (18 offensive rebounds), swatted 10 shots, held Notre Dame to <code>34.6%</code> FG (<code>4-of-25</code> from three), put all five starters in double figures, and closed <code>15–7</code> with their superstar watching from the bench. <em>(Runner-up: <a href="${wbb}#team/2027/2579">South Carolina</a>, whose wire-to-wire second-half control over #10 UCLA never let the defending champs back within striking distance.)</em></li>
+          <li><strong>Best Individual Performance — Madison Booker (<a href="${wbb}#team/2027/251">Texas</a>):</strong> Unquestionably the performance of the day, both by the box score and Seven Overtimes' live <strong>Player WPA</strong>. Booker poured in <strong>37 points</strong> (25 in the second half, outscoring Duke <code>16–14</code> by herself in Q3), <strong>9 rebounds, 4 assists, 3 steals, and 3 blocks</strong>, going <code>14-of-15</code> at the stripe including the four clinching free throws. That added a staggering <strong><code>+83.7%</code> single-game Player WPA</strong>—the highest of anyone in Las Vegas, nearly matching her previous 13-game season total in a single afternoon.</li>
+          <li><strong>Other Session 1 Standouts:</strong>
+            <ul>
+              <li><strong>Hannah Hidalgo (<a href="${wbb}#team/2027/87">Notre Dame</a>):</strong> Even on a gritty <code>11-of-29</code> shooting night against USC's length (and briefly exiting to the tunnel after taking an elbow in Q4), Hidalgo erupted for <strong>32 points</strong> (14 in the fourth), <strong>7 rebounds, and 5 steals</strong> (<code>+69.4%</code> single-game WPA), nearly willing the Irish all the way back from 16 down.</li>
+              <li><strong>Joyce Edwards (<a href="${wbb}#team/2027/2579">South Carolina</a>):</strong> Spearheaded the Gamecocks' paint onslaught with <strong>22 points and 8 rebounds</strong> (<code>+49.4%</code> WPA) while surpassing 1,500 career points, supported by <strong>Tessa Johnson</strong> (15 pts), freshman <strong>Jerzy Robinson</strong> (14 pts, <code>+33.3%</code> WPA), and <strong>Chloe Kitts</strong> (11 reb).</li>
+              <li><strong>USC's Balanced Core:</strong> <strong>JuJu Watkins</strong> reached 2,000 career points in 80 games (fastest active D1 player) with <strong>17 pts / 12 reb / 7 ast / 3 blk</strong> (<code>+35.7%</code> WPA), freshman <strong>Saniyah Hall</strong> matched her with <strong>17 pts / 8 reb / 5 ast / 2 stl / 2 blk</strong> and a game-high <code>+26</code> plus-minus, freshman <strong>Sara Okeke</strong> pulled down a career-high <strong>14 rebounds (7 offensive) and 11 points</strong> (<code>+31.0%</code> WPA), and <strong>Kennedy Smith</strong> (14 pts, <code>+29.2%</code> WPA) buried the putback, dagger three, and two late steals after Watkins fouled out.</li>
+              <li><strong>Duke's Bench Spark:</strong> <strong>Arianna Roberson</strong> (16 pts, <code>+49.6%</code> WPA) and <strong>Emilee Skinner</strong> (14 pts, 8 reb, career-high 9 ast) powered Duke's scorching <code>56.9%</code> shooting and furious fourth-quarter rally despite the Blue Devils' 28 turnovers.</li>
+            </ul>
+          </li>
+        </ul>
+
+        <p><strong>3. Session 2 Outlook &amp; Predictions (Sunday, Dec. 20)</strong></p>
+        <p>All three Sunday matchups air on ESPN from Michelob ULTRA Arena. Comparing Seven Overtimes' post-Session 1 projections against Vegas betting lines reveals two spots where the market is dramatically steeper than our model—and one where our model likes the favorite even more than Vegas does:</p>
+        <div class="table-wrap" style="margin:10px 0 14px">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Matchup (ET / PT)</th>
+                <th>7OT Model</th>
+                <th class="num">Win%</th>
+                <th>Vegas</th>
+                <th>Our Call</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><a href="${wbb}#team/2027/251"><strong>#3 Texas</strong></a> vs. <a href="${wbb}#team/2027/26">#10 UCLA</a> <span class="sub-rank">(5:00p / 2:00p)</span></td>
+                <td>TEX 71–66 (<code>−5.3</code>)</td>
+                <td class="num"><strong>68.9%</strong></td>
+                <td><code>TEX −9.5</code></td>
+                <td><strong>Texas ~72–65</strong> (UCLA +9.5)</td>
+              </tr>
+              <tr>
+                <td><a href="${wbb}#team/2027/2579"><strong>#1 S. Carolina</strong></a> vs. <a href="${wbb}#team/2027/87">#7 Notre Dame</a> <span class="sub-rank">(7:30p / 4:30p)</span></td>
+                <td>SC 79–73 (<code>−5.7</code>)</td>
+                <td class="num"><strong>70.0%</strong></td>
+                <td><code>SC −14.5</code></td>
+                <td><strong>SC ~82–70</strong> (ND +14.5)</td>
+              </tr>
+              <tr>
+                <td><a href="${wbb}#team/2027/30"><strong>#4 USC</strong></a> vs. <a href="${wbb}#team/2027/150">#17 Duke</a> <span class="sub-rank">(10:00p / 7:00p)</span></td>
+                <td>USC 74–67 (<code>−7.0</code>)</td>
+                <td class="num"><strong>74.1%</strong></td>
+                <td><code>USC −5.5</code></td>
+                <td><strong>USC ~76–67</strong> (USC −5.5)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul>
+          <li><strong>#3 Texas vs. #10 UCLA (<code>7OT: TEX −5.3</code> vs. <code>Vegas: TEX −9.5</code>):</strong> Seven Overtimes thinks the market is slightly overreacting to UCLA's two-game skid (Duke and #1 South Carolina). The Bruins play at a deliberate <code>64.4</code> pace (vs. Texas's <code>72.2</code>) and have already weathered the nation's <code>#7</code> SOS. Still, Texas's relentless ball pressure (28 forced turnovers yesterday) and Booker's current shot-making form are a tough draw if UCLA can't get Sienna Betts going inside. Expect a physical, lower-scoring battle where <strong>Texas grinds out 15–0 (~72–65)</strong>, while UCLA keeps it inside the <code>+9.5</code> number.</li>
+          <li><strong>#1 South Carolina vs. #7 Notre Dame (<code>7OT: SC −5.7</code> vs. <code>Vegas: SC −14.5</code>):</strong> The widest model-vs-market gap of the weekend (<code>8.8</code> points). On full-season ratings alone, Notre Dame's top-10 tempo and defensive pressure (<code>77.3</code> pace, <code>9.33</code> Locks/game) keep this around a two-possession game. The back-to-back context, though, favors South Carolina heavily: Notre Dame played last night's late game with effectively a <strong>six-player rotation</strong> (just one bench player logged minutes, going <code>2-of-14</code>) and shot <code>34.6%</code> against USC's length. Now they face an even deeper, longer, better-rested South Carolina squad (9 deep, <code>74.4</code> Def Eff) on short rest. Look for Hidalgo to keep the Irish feisty early before <strong>South Carolina's depth wears them down in the second half (~82–70)</strong>—splitting the difference between 7OT and Vegas.</li>
+          <li><strong>#4 USC vs. #17 Duke (<code>7OT: USC −7.0</code> vs. <code>Vegas: USC −5.5</code>):</strong> The one game today where Seven Overtimes is <em>more</em> bullish on the favorite than Vegas. After USC's <code>+0.0065</code> surge last night, our model pegs the Trojans as a seven-point favorite—and as our <a href="#hca">neutral-site proximity research</a> shows, playing 238 miles from campus (vs. Duke's 2,013-mile trip) tends to matter, especially on Day 2 of a back-to-back. Duke's <code>56.9%</code> shooting against Texas proves the Blue Devils can hang if they cut their turnovers in half (and USC's 23 giveaways last night are a real watch-out), but after Duke emptied the tank on a 19-point fourth-quarter chase, <strong>USC's length, rebounding, and balanced scoring should seal a 2–0 Vegas statement (~76–67)</strong>.</li>
+        </ul>
+
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">
+          <a class="btn" href="${wbb}#today" style="text-decoration:none">Follow Today's Women's Slate &amp; Live Projections →</a>
+          <a class="btn btn-secondary" href="${wbb}#yesterday" style="text-decoration:none">Inspect Yesterday's Box Scores &amp; WP Charts →</a>
+        </div>
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:28px 0" />
 
         <h3>Do Teams Have a "Home Away From Home" at Neutral Sites? (Plus: Every D1 Team's True Home Court Advantage) — 12/16/2026</h3>
         <p>Every March, the same debates come up: <em>Is Madison Square Garden basically Cameron Indoor North for Duke? Does Kentucky get a real home-court edge at the SEC Tournament in Nashville? Is "Hilton South" in Kansas City actually real?</em> With our newly unified canonical Venue IDs across 20 seasons of Men's D1 basketball (2008–2027), we can test these questions directly across <strong>87,541 home games</strong> and <strong>14,363 neutral-site games</strong>.</p>
