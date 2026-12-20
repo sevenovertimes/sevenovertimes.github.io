@@ -1,6 +1,6 @@
 {
   "draft_year": 2027,
-  "updated_at": "2026-12-19T09:23:59Z",
+  "updated_at": "2026-12-20T09:23:18Z",
   "sources": [
     {
       "id": "tankathon",
@@ -302,12 +302,12 @@
       "name": "Billy Richmond III",
       "school": "Arkansas",
       "pos": "SG/SF",
-      "avg_rank": 19.0,
+      "avg_rank": 18.8,
       "high": 15,
       "low": 23,
       "num_sources": 4,
       "ranks": {
-        "tankathon": 22,
+        "tankathon": 21,
         "nbadraftnet": 23,
         "cbssports": 15,
         "nbadraftapp": 16
@@ -378,12 +378,12 @@
       "name": "Davis Fogle",
       "school": "Gonzaga",
       "pos": "SG",
-      "avg_rank": 27.2,
+      "avg_rank": 27.0,
       "high": 13,
       "low": 58,
       "num_sources": 4,
       "ranks": {
-        "tankathon": 23,
+        "tankathon": 22,
         "nbadraftnet": 13,
         "cbssports": 58,
         "nbadraftapp": 15
@@ -416,12 +416,12 @@
       "name": "Tounde Yessoufou",
       "school": "St. John's",
       "pos": "SG/SF",
-      "avg_rank": 20.0,
-      "high": 18,
+      "avg_rank": 20.3,
+      "high": 19,
       "low": 22,
       "num_sources": 3,
       "ranks": {
-        "tankathon": 18,
+        "tankathon": 19,
         "cbssports": 20,
         "nbadraftapp": 22
       }
@@ -508,12 +508,12 @@
       "name": "David Mirkovic",
       "school": "Illinois",
       "pos": "PF",
-      "avg_rank": 25.7,
+      "avg_rank": 25.0,
       "high": 13,
       "low": 44,
       "num_sources": 3,
       "ranks": {
-        "tankathon": 20,
+        "tankathon": 18,
         "cbssports": 13,
         "nbadraftapp": 44
       }
@@ -526,12 +526,12 @@
       "name": "Jeremy Fears Jr.",
       "school": "Michigan State",
       "pos": "PG",
-      "avg_rank": 36.2,
+      "avg_rank": 35.2,
       "high": 26,
-      "low": 42,
+      "low": 41,
       "num_sources": 4,
       "ranks": {
-        "tankathon": 42,
+        "tankathon": 38,
         "nbadraftnet": 36,
         "cbssports": 26,
         "nbadraftapp": 41
@@ -539,25 +539,6 @@
     },
     {
       "rank": 28,
-      "tier": "first",
-      "tier_label": "1st Round",
-      "key": "alex condon",
-      "name": "Alex Condon",
-      "school": "Florida",
-      "pos": "PF/C",
-      "avg_rank": 36.8,
-      "high": 28,
-      "low": 46,
-      "num_sources": 4,
-      "ranks": {
-        "tankathon": 36,
-        "nbadraftnet": 37,
-        "cbssports": 28,
-        "nbadraftapp": 46
-      }
-    },
-    {
-      "rank": 29,
       "tier": "first",
       "tier_label": "1st Round",
       "key": "dame sarr",
@@ -573,6 +554,25 @@
         "nbadraftnet": 48,
         "cbssports": 51,
         "nbadraftapp": 12
+      }
+    },
+    {
+      "rank": 29,
+      "tier": "first",
+      "tier_label": "1st Round",
+      "key": "alex condon",
+      "name": "Alex Condon",
+      "school": "Florida",
+      "pos": "PF/C",
+      "avg_rank": 37.5,
+      "high": 28,
+      "low": 46,
+      "num_sources": 4,
+      "ranks": {
+        "tankathon": 39,
+        "nbadraftnet": 37,
+        "cbssports": 28,
+        "nbadraftapp": 46
       }
     },
     {
@@ -619,18 +619,37 @@
       "name": "Tyler Tanner",
       "school": "Vanderbilt",
       "pos": "PG",
-      "avg_rank": 33.0,
-      "high": 24,
+      "avg_rank": 33.7,
+      "high": 26,
       "low": 39,
       "num_sources": 3,
       "ranks": {
-        "tankathon": 24,
+        "tankathon": 26,
         "cbssports": 36,
         "nbadraftapp": 39
       }
     },
     {
       "rank": 33,
+      "tier": "second",
+      "tier_label": "2nd Round",
+      "key": "milan momcilovic",
+      "name": "Milan Momcilovic",
+      "school": "Kentucky",
+      "pos": "SF/PF",
+      "avg_rank": 42.2,
+      "high": 33,
+      "low": 47,
+      "num_sources": 4,
+      "ranks": {
+        "tankathon": 47,
+        "nbadraftnet": 33,
+        "cbssports": 47,
+        "nbadraftapp": 42
+      }
+    },
+    {
+      "rank": 34,
       "tier": "second",
       "tier_label": "2nd Round",
       "key": "jordan scott",
@@ -648,7 +667,7 @@
       }
     },
     {
-      "rank": 34,
+      "rank": 35,
       "tier": "second",
       "tier_label": "2nd Round",
       "key": "brandon mccoy",
@@ -665,25 +684,6 @@
       }
     },
     {
-      "rank": 35,
-      "tier": "second",
-      "tier_label": "2nd Round",
-      "key": "milan momcilovic",
-      "name": "Milan Momcilovic",
-      "school": "Kentucky",
-      "pos": "SF/PF",
-      "avg_rank": 42.8,
-      "high": 33,
-      "low": 49,
-      "num_sources": 4,
-      "ranks": {
-        "tankathon": 49,
-        "nbadraftnet": 33,
-        "cbssports": 47,
-        "nbadraftapp": 42
-      }
-    },
-    {
       "rank": 36,
       "tier": "second",
       "tier_label": "2nd Round",
@@ -691,35 +691,17 @@
       "name": "Malachi Moreno",
       "school": "Kentucky",
       "pos": "C",
-      "avg_rank": 20.0,
+      "avg_rank": 21.5,
       "high": 19,
-      "low": 21,
+      "low": 24,
       "num_sources": 2,
       "ranks": {
-        "tankathon": 21,
+        "tankathon": 24,
         "cbssports": 19
       }
     },
     {
       "rank": 37,
-      "tier": "second",
-      "tier_label": "2nd Round",
-      "key": "miikka muurinen",
-      "name": "Miikka Muurinen",
-      "school": "Arkansas",
-      "pos": "PF",
-      "avg_rank": 36.7,
-      "high": 26,
-      "low": 47,
-      "num_sources": 3,
-      "ranks": {
-        "tankathon": 47,
-        "nbadraftnet": 26,
-        "nbadraftapp": 37
-      }
-    },
-    {
-      "rank": 38,
       "tier": "second",
       "tier_label": "2nd Round",
       "key": "austin goosby",
@@ -737,25 +719,25 @@
       }
     },
     {
-      "rank": 39,
+      "rank": 38,
       "tier": "second",
       "tier_label": "2nd Round",
-      "key": "pryce sandfort",
-      "name": "Pryce Sandfort",
-      "school": "Nebraska",
-      "pos": "SF",
+      "key": "miikka muurinen",
+      "name": "Miikka Muurinen",
+      "school": "Arkansas",
+      "pos": "PF",
       "avg_rank": 37.7,
-      "high": 29,
+      "high": 26,
       "low": 50,
       "num_sources": 3,
       "ranks": {
         "tankathon": 50,
-        "cbssports": 29,
-        "nbadraftapp": 34
+        "nbadraftnet": 26,
+        "nbadraftapp": 37
       }
     },
     {
-      "rank": 40,
+      "rank": 39,
       "tier": "second",
       "tier_label": "2nd Round",
       "key": "adonis ratliff",
@@ -772,75 +754,76 @@
       }
     },
     {
-      "rank": 41,
-      "tier": "second",
-      "tier_label": "2nd Round",
-      "key": "ethan brown",
-      "name": "Ethan Brown",
-      "school": "Illinois",
-      "pos": "SG/PG",
-      "avg_rank": 25.5,
-      "high": 19,
-      "low": 32,
-      "num_sources": 2,
-      "ranks": {
-        "tankathon": 19,
-        "cbssports": 32
-      }
-    },
-    {
-      "rank": 42,
+      "rank": 40,
       "tier": "second",
       "tier_label": "2nd Round",
       "key": "anthony thompson",
       "name": "Anthony Thompson",
       "school": "Ohio State",
       "pos": "SF",
-      "avg_rank": 27.0,
-      "high": 26,
+      "avg_rank": 25.5,
+      "high": 23,
       "low": 28,
       "num_sources": 2,
       "ranks": {
-        "tankathon": 26,
+        "tankathon": 23,
         "nbadraftapp": 28
+      }
+    },
+    {
+      "rank": 41,
+      "tier": "second",
+      "tier_label": "2nd Round",
+      "key": "pryce sandfort",
+      "name": "Pryce Sandfort",
+      "school": "Nebraska",
+      "pos": "SF",
+      "avg_rank": 39.0,
+      "high": 29,
+      "low": 54,
+      "num_sources": 3,
+      "ranks": {
+        "tankathon": 54,
+        "cbssports": 29,
+        "nbadraftapp": 34
+      }
+    },
+    {
+      "rank": 42,
+      "tier": "second",
+      "tier_label": "2nd Round",
+      "key": "ethan brown",
+      "name": "Ethan Brown",
+      "school": "Illinois",
+      "pos": "SG/PG",
+      "avg_rank": 26.0,
+      "high": 20,
+      "low": 32,
+      "num_sources": 2,
+      "ranks": {
+        "tankathon": 20,
+        "cbssports": 32
       }
     },
     {
       "rank": 43,
       "tier": "second",
       "tier_label": "2nd Round",
-      "key": "brady koehler",
-      "name": "Brady Koehler",
-      "school": "Notre Dame",
-      "pos": "PF",
-      "avg_rank": 30.5,
-      "high": 21,
-      "low": 40,
-      "num_sources": 2,
-      "ranks": {
-        "tankathon": 40,
-        "cbssports": 21
-      }
-    },
-    {
-      "rank": 44,
-      "tier": "second",
-      "tier_label": "2nd Round",
       "key": "dylan mingo",
       "name": "Dylan Mingo",
       "school": "Baylor",
       "pos": "PG",
-      "avg_rank": 31.0,
+      "avg_rank": 30.0,
       "high": 24,
-      "low": 38,
+      "low": 36,
       "num_sources": 2,
       "ranks": {
-        "tankathon": 38,
+        "tankathon": 36,
         "nbadraftapp": 24
       }
     },
     {
-      "rank": 45,
+      "rank": 44,
       "tier": "second",
       "tier_label": "2nd Round",
       "key": "toni bryant",
@@ -854,6 +837,23 @@
       "ranks": {
         "nbadraftnet": 25,
         "cbssports": 38
+      }
+    },
+    {
+      "rank": 45,
+      "tier": "second",
+      "tier_label": "2nd Round",
+      "key": "neoklis avdalas",
+      "name": "Neoklis Avdalas",
+      "school": "North Carolina",
+      "pos": "SG/SF",
+      "avg_rank": 32.0,
+      "high": 11,
+      "low": 53,
+      "num_sources": 2,
+      "ranks": {
+        "tankathon": 53,
+        "nbadraftapp": 11
       }
     },
     {
@@ -878,21 +878,57 @@
       "rank": 47,
       "tier": "second",
       "tier_label": "2nd Round",
-      "key": "najai hines",
-      "name": "Na'jai Hines",
-      "school": "UConn",
+      "key": "flory bidunga",
+      "name": "Flory Bidunga",
+      "school": "Louisville",
       "pos": "C",
-      "avg_rank": 32.5,
-      "high": 26,
-      "low": 39,
-      "num_sources": 2,
+      "avg_rank": 49.0,
+      "high": 30,
+      "low": 59,
+      "num_sources": 4,
       "ranks": {
-        "tankathon": 39,
-        "nbadraftapp": 26
+        "tankathon": 59,
+        "nbadraftnet": 30,
+        "cbssports": 49,
+        "nbadraftapp": 58
       }
     },
     {
       "rank": 48,
+      "tier": "second",
+      "tier_label": "2nd Round",
+      "key": "brady koehler",
+      "name": "Brady Koehler",
+      "school": "Notre Dame",
+      "pos": "PF",
+      "avg_rank": 32.5,
+      "high": 21,
+      "low": 44,
+      "num_sources": 2,
+      "ranks": {
+        "tankathon": 44,
+        "cbssports": 21
+      }
+    },
+    {
+      "rank": 49,
+      "tier": "second",
+      "tier_label": "2nd Round",
+      "key": "najai hines",
+      "name": "Na'jai Hines",
+      "school": "UConn",
+      "pos": "C",
+      "avg_rank": 33.0,
+      "high": 26,
+      "low": 40,
+      "num_sources": 2,
+      "ranks": {
+        "tankathon": 40,
+        "nbadraftapp": 26
+      }
+    },
+    {
+      "rank": 50,
       "tier": "second",
       "tier_label": "2nd Round",
       "key": "cameron williams",
@@ -909,7 +945,7 @@
       }
     },
     {
-      "rank": 49,
+      "rank": 51,
       "tier": "second",
       "tier_label": "2nd Round",
       "key": "collin chandler",
@@ -926,7 +962,7 @@
       }
     },
     {
-      "rank": 50,
+      "rank": 52,
       "tier": "second",
       "tier_label": "2nd Round",
       "key": "jt toppin",
@@ -943,42 +979,25 @@
       }
     },
     {
-      "rank": 51,
+      "rank": 53,
       "tier": "second",
       "tier_label": "2nd Round",
-      "key": "neoklis avdalas",
-      "name": "Neoklis Avdalas",
-      "school": "North Carolina",
-      "pos": "SG/SF",
-      "avg_rank": 35.5,
-      "high": 11,
-      "low": 60,
-      "num_sources": 2,
-      "ranks": {
-        "tankathon": 60,
-        "nbadraftapp": 11
-      }
-    },
-    {
-      "rank": 52,
-      "tier": "second",
-      "tier_label": "2nd Round",
-      "key": "flory bidunga",
-      "name": "Flory Bidunga",
-      "school": "Louisville",
-      "pos": "PF/C",
-      "avg_rank": 45.7,
-      "high": 30,
-      "low": 58,
+      "key": "baba oladotun",
+      "name": "Baba Oladotun",
+      "school": "Maryland",
+      "pos": "SF/PF",
+      "avg_rank": 46.0,
+      "high": 37,
+      "low": 59,
       "num_sources": 3,
       "ranks": {
-        "nbadraftnet": 30,
-        "cbssports": 49,
-        "nbadraftapp": 58
+        "tankathon": 42,
+        "cbssports": 37,
+        "nbadraftapp": 59
       }
     },
     {
-      "rank": 53,
+      "rank": 54,
       "tier": "second",
       "tier_label": "2nd Round",
       "key": "jj andrews",
@@ -995,7 +1014,7 @@
       }
     },
     {
-      "rank": 54,
+      "rank": 55,
       "tier": "second",
       "tier_label": "2nd Round",
       "key": "miles sadler",
@@ -1012,24 +1031,6 @@
       }
     },
     {
-      "rank": 55,
-      "tier": "second",
-      "tier_label": "2nd Round",
-      "key": "baba oladotun",
-      "name": "Baba Oladotun",
-      "school": "Maryland",
-      "pos": "SF/PF",
-      "avg_rank": 46.7,
-      "high": 37,
-      "low": 59,
-      "num_sources": 3,
-      "ranks": {
-        "tankathon": 44,
-        "cbssports": 37,
-        "nbadraftapp": 59
-      }
-    },
-    {
       "rank": 56,
       "tier": "second",
       "tier_label": "2nd Round",
@@ -1037,12 +1038,12 @@
       "name": "Rueben Chinyelu",
       "school": "Florida",
       "pos": "C",
-      "avg_rank": 52.2,
+      "avg_rank": 52.0,
       "high": 45,
       "low": 57,
       "num_sources": 4,
       "ranks": {
-        "tankathon": 52,
+        "tankathon": 51,
         "nbadraftnet": 55,
         "cbssports": 45,
         "nbadraftapp": 57
@@ -1198,6 +1199,23 @@
       "rank": 66,
       "tier": "watch",
       "tier_label": "2nd Rd Watch",
+      "key": "juke harris",
+      "name": "Juke Harris",
+      "school": "Tennessee",
+      "pos": "SG",
+      "avg_rank": 49.0,
+      "high": 49,
+      "low": 49,
+      "num_sources": 2,
+      "ranks": {
+        "tankathon": 49,
+        "nbadraftapp": 49
+      }
+    },
+    {
+      "rank": 67,
+      "tier": "watch",
+      "tier_label": "2nd Rd Watch",
       "key": "carey booth",
       "name": "Carey Booth",
       "school": "Colorado St.",
@@ -1211,7 +1229,7 @@
       }
     },
     {
-      "rank": 67,
+      "rank": 68,
       "tier": "watch",
       "tier_label": "2nd Rd Watch",
       "key": "sebastian rancik",
@@ -1224,23 +1242,6 @@
       "num_sources": 1,
       "ranks": {
         "cbssports": 34
-      }
-    },
-    {
-      "rank": 68,
-      "tier": "watch",
-      "tier_label": "2nd Rd Watch",
-      "key": "juke harris",
-      "name": "Juke Harris",
-      "school": "Tennessee",
-      "pos": "SG",
-      "avg_rank": 50.0,
-      "high": 49,
-      "low": 51,
-      "num_sources": 2,
-      "ranks": {
-        "tankathon": 51,
-        "nbadraftapp": 49
       }
     },
     {
@@ -1264,23 +1265,6 @@
       "rank": 70,
       "tier": "watch",
       "tier_label": "2nd Rd Watch",
-      "key": "cameron houindo",
-      "name": "Cameron Houindo",
-      "school": "Cedevita Olimpija",
-      "pos": "PF",
-      "avg_rank": 51.0,
-      "high": 48,
-      "low": 54,
-      "num_sources": 2,
-      "ranks": {
-        "tankathon": 54,
-        "nbadraftapp": 48
-      }
-    },
-    {
-      "rank": 71,
-      "tier": "watch",
-      "tier_label": "2nd Rd Watch",
       "key": "bastien grasshoff",
       "name": "Bastien Grasshoff",
       "school": "France",
@@ -1291,6 +1275,23 @@
       "num_sources": 1,
       "ranks": {
         "nbadraftnet": 38
+      }
+    },
+    {
+      "rank": 71,
+      "tier": "watch",
+      "tier_label": "2nd Rd Watch",
+      "key": "cameron houindo",
+      "name": "Cameron Houindo",
+      "school": "Cedevita Olimpija",
+      "pos": "PF",
+      "avg_rank": 52.0,
+      "high": 48,
+      "low": 56,
+      "num_sources": 2,
+      "ranks": {
+        "tankathon": 56,
+        "nbadraftapp": 48
       }
     },
     {
@@ -1313,17 +1314,17 @@
       "rank": 73,
       "tier": "watch",
       "tier_label": "2nd Rd Watch",
-      "key": "paul mcneil",
-      "name": "Paul McNeil Jr.",
-      "school": "NC State",
+      "key": "klark riethauser",
+      "name": "Klark Riethauser",
+      "school": "\u00c9lan Chalon",
       "pos": "SG",
       "avg_rank": 52.5,
-      "high": 46,
-      "low": 59,
+      "high": 52,
+      "low": 53,
       "num_sources": 2,
       "ranks": {
-        "tankathon": 59,
-        "cbssports": 46
+        "tankathon": 52,
+        "nbadraftapp": 53
       }
     },
     {
