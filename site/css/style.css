@@ -768,6 +768,116 @@ a.player-link:hover {
   font-size: 1rem;
   margin-top: 2px;
 }
+.resume-pill-btn {
+  font-family: inherit;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, transform 0.1s, box-shadow 0.14s;
+}
+.resume-pill-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+.resume-pill-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.resume-pill-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(15, 76, 129, 0.22);
+}
+.resume-pill-btn.active .meta-lbl {
+  color: rgba(255, 255, 255, 0.85);
+}
+.resume-pill-btn.active strong {
+  color: #fff;
+}
+.resume-filter-panel {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--surface-alt);
+  border: 1px solid rgba(15, 76, 129, 0.25);
+  border-radius: 10px;
+}
+.resume-filter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.resume-filter-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.resume-filter-title h4 {
+  margin: 0;
+  font-size: 0.94rem;
+  color: var(--accent);
+}
+.resume-filter-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+.resume-filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gamelog-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.gamelog-head-row .section-title {
+  margin: 0;
+}
+.gamelog-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid rgba(15, 76, 129, 0.24);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.gamelog-filter-pill button {
+  background: none;
+  border: none;
+  color: inherit;
+  font-weight: 700;
+  font-size: 0.86rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.gamelog-filter-pill button:hover {
+  text-decoration: underline;
+}
+.quad-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.quad-badge-1 { background: #dcfce7; color: #166534; }
+.quad-badge-2 { background: #dbeafe; color: #1e40af; }
+.quad-badge-3 { background: #fef3c7; color: #92400e; }
+.quad-badge-4 { background: #f1f5f9; color: #475569; }
 
 /* Classic Record Breakdown Tables */
 .splits-grid {
