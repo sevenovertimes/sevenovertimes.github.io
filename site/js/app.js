@@ -1136,7 +1136,14 @@
     );
     const hist = (data.rank_history && data.rank_history[team.team]) || [];
 
-    // Build enriched game rows for Resume (Best Wins / Bad Losses) and Travel Log
+    const classifyQuad = (rk, isHome, isNeut) => {
+      const r = rk || 365;
+      if (isNeut) return r <= 50 ? 1 : r <= 100 ? 2 : r <= 200 ? 3 : 4;
+      if (isHome) return r <= 30 ? 1 : r <= 75 ? 2 : r <= 160 ? 3 : 4;
+      return r <= 75 ? 1 : r <= 135 ? 2 : r <= 240 ? 3 : 4;
+    };
+
+    // Build enriched game rows for Resume (Best Wins / Bad Losses / Quad filters) and Travel Log
     const enrichedGames = games.map((g) => {
       const isHome = (team.team_id && g.home_id === team.team_id) || g.home.toLowerCase() === team.team.toLowerCase();
       const oppName = isHome ? g.away : g.home;
@@ -1151,7 +1158,9 @@
       const tleg = isHome ? (g.h_tleg || "") : (g.a_tleg || "");
       const siteLabel = g.neut ? "N" : isHome ? "vs" : "@";
       const oppRank = oppObj ? oppObj.rank : null;
-      return { g, isHome, oppName, oppId, oppObj, oppRank, myScore, oppScore, won, myWp, miles, fromHome, tleg, siteLabel };
+      const isD1 = Boolean(oppObj && myWp != null);
+      const quad = isD1 ? classifyQuad(oppRank, isHome, Boolean(g.neut)) : null;
+      return { g, isHome, oppName, oppId, oppObj, oppRank, isD1, quad, myScore, oppScore, won, myWp, miles, fromHome, tleg, siteLabel };
     });
 
     const bestWins = enrichedGames
@@ -1461,19 +1470,23 @@
           : `<div class="empty-state">No per-player stats stored for ${esc(team.team)} in ${season - 1}-${String(season).slice(-2)}. <a href="${espnStatsUrl}" target="_blank" rel="noopener">View full roster &amp; player stats on ESPN ↗</a></div>`}
       </div>
 
-      <div class="card" style="margin-bottom:18px">
-        <h3 class="section-title">Tournament Resume (${season - 1}-${String(season).slice(-2)})</h3>
-        <div class="resume-pills">
-          <div class="resume-pill"><span class="meta-lbl">Quad 1</span><strong>${fmtWL(res.q1)}</strong></div>
-          <div class="resume-pill"><span class="meta-lbl">Quad 2</span><strong>${fmtWL(res.q2)}</strong></div>
-          <div class="resume-pill"><span class="meta-lbl">Quad 3</span><strong>${fmtWL(res.q3)}</strong></div>
-          <div class="resume-pill"><span class="meta-lbl">Quad 4</span><strong>${fmtWL(res.q4)}</strong></div>
-          <div class="resume-pill"><span class="meta-lbl">vs Top 25</span><strong>${fmtWL(res.top25)}</strong></div>
-          <div class="resume-pill"><span class="meta-lbl">vs Top 50</span><strong>${fmtWL(res.top50)}</strong></div>
-          <div class="resume-pill"><span class="meta-lbl">Home</span><strong>${fmtWL(res.home)}</strong></div>
-          <div class="resume-pill"><span class="meta-lbl">Road</span><strong>${fmtWL(res.away)}</strong></div>
-          <div class="resume-pill"><span class="meta-lbl">Neutral</span><strong>${fmtWL(res.neut)}</strong></div>
+      <div class="card" style="margin-bottom:18px" id="team-resume-card">
+        <div class="gamelog-head-row" style="margin-bottom:10px">
+          <h3 class="section-title">Tournament Resume (${season - 1}-${String(season).slice(-2)})</h3>
+          <span style="font-size:.76rem;color:var(--text-muted)">Click any box to view those games</span>
         </div>
+        <div class="resume-pills" id="team-resume-pills">
+          <button type="button" class="resume-pill resume-pill-btn" data-resume-filter="q1" aria-pressed="false" title="Home #1–30 · Neutral #1–50 · Road #1–75"><span class="meta-lbl">Quad 1</span><strong>${fmtWL(res.q1)}</strong></button>
+          <button type="button" class="resume-pill resume-pill-btn" data-resume-filter="q2" aria-pressed="false" title="Home #31–75 · Neutral #51–100 · Road #76–135"><span class="meta-lbl">Quad 2</span><strong>${fmtWL(res.q2)}</strong></button>
+          <button type="button" class="resume-pill resume-pill-btn" data-resume-filter="q3" aria-pressed="false" title="Home #76–160 · Neutral #101–200 · Road #136–240"><span class="meta-lbl">Quad 3</span><strong>${fmtWL(res.q3)}</strong></button>
+          <button type="button" class="resume-pill resume-pill-btn" data-resume-filter="q4" aria-pressed="false" title="Home #161+ · Neutral #201+ · Road #241+"><span class="meta-lbl">Quad 4</span><strong>${fmtWL(res.q4)}</strong></button>
+          <button type="button" class="resume-pill resume-pill-btn" data-resume-filter="top25" aria-pressed="false" title="Opponents ranked #1–25"><span class="meta-lbl">vs Top 25</span><strong>${fmtWL(res.top25)}</strong></button>
+          <button type="button" class="resume-pill resume-pill-btn" data-resume-filter="top50" aria-pressed="false" title="Opponents ranked #1–50"><span class="meta-lbl">vs Top 50</span><strong>${fmtWL(res.top50)}</strong></button>
+          <button type="button" class="resume-pill resume-pill-btn" data-resume-filter="home" aria-pressed="false" title="Campus home games"><span class="meta-lbl">Home</span><strong>${fmtWL(res.home)}</strong></button>
+          <button type="button" class="resume-pill resume-pill-btn" data-resume-filter="away" aria-pressed="false" title="True road games"><span class="meta-lbl">Road</span><strong>${fmtWL(res.away)}</strong></button>
+          <button type="button" class="resume-pill resume-pill-btn" data-resume-filter="neut" aria-pressed="false" title="Neutral-site games"><span class="meta-lbl">Neutral</span><strong>${fmtWL(res.neut)}</strong></button>
+        </div>
+        <div id="resume-filter-panel" style="display:none"></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:14px">
           <div>
             <h4 style="margin:0 0 8px;font-size:.9rem;color:var(--green)">Best Wins</h4>
@@ -1514,7 +1527,10 @@
         </div>
       </div>
 
-      <h3 class="section-title">Game-by-Game Cumulative Win Probability Log (${games.length} Games)</h3>
+      <div class="gamelog-head-row" id="team-gamelog-head">
+        <h3 class="section-title">Game-by-Game Cumulative Win Probability Log (${games.length} Games)</h3>
+        <div id="team-gamelog-filter-slot"></div>
+      </div>
       <div class="table-wrap" style="margin-bottom:20px">
         <table class="data-table">
           <thead>
@@ -1530,25 +1546,7 @@
               <th>Chart</th>
             </tr>
           </thead>
-          <tbody>
-            ${enrichedGames
-              .map((x) => {
-                const { g, oppName, oppObj, oppRank, myScore, oppScore, won, myWp, miles, siteLabel } = x;
-                const gameLuck = myWp != null ? (won ? 1 : 0) - myWp : null;
-                return `<tr>
-                  <td>${fmtDateShort(g.date)}</td>
-                  <td>${siteLabel}${g.conf ? ' <span class="badge badge-neu">Conf</span>' : ""}</td>
-                  <td>${oppObj ? teamLink(oppObj.team, oppObj.team_id, season, oppObj.logo) : esc(oppName)}</td>
-                  <td class="num">${oppRank ? "#" + oppRank : "Non-D1"}</td>
-                  <td><span class="badge ${won ? "badge-pos" : "badge-neg"}">${won ? "W" : "L"}</span> ${myScore}-${oppScore}${g.ot ? ` (${g.ot}OT)` : ""}</td>
-                  <td>${wpBar(myWp)}</td>
-                  <td class="num">${gameLuck != null ? fmtSigned(gameLuck, 2) : "—"}</td>
-                  <td class="num">${x.tleg === "stay" ? '<span class="sub-rank">At site</span>' : (miles > 0 ? Math.round(miles).toLocaleString() : "—")}</td>
-                  <td>${g.id ? `<a href="#game/${g.id}">${g.chart ? "Chart →" : "Game →"}</a>` : "—"}</td>
-                </tr>`;
-              })
-              .join("")}
-          </tbody>
+          <tbody id="team-gamelog-tbody"></tbody>
         </table>
       </div>
 
@@ -1646,6 +1644,146 @@
         if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
       });
     }
+
+    // Interactive Tournament Resume filter boxes + synchronized Game-by-Game Log
+    const RESUME_FILTERS = {
+      q1: { label: "Quad 1", desc: "Home #1–30 · Neutral #1–50 · Road #1–75", test: (x) => x.quad === 1 },
+      q2: { label: "Quad 2", desc: "Home #31–75 · Neutral #51–100 · Road #76–135", test: (x) => x.quad === 2 },
+      q3: { label: "Quad 3", desc: "Home #76–160 · Neutral #101–200 · Road #136–240", test: (x) => x.quad === 3 },
+      q4: { label: "Quad 4", desc: "Home #161+ · Neutral #201+ · Road #241+", test: (x) => x.quad === 4 },
+      top25: { label: "vs Top 25", desc: "D1 opponents ranked #1–25", test: (x) => x.isD1 && x.oppRank != null && x.oppRank <= 25 },
+      top50: { label: "vs Top 50", desc: "D1 opponents ranked #1–50", test: (x) => x.isD1 && x.oppRank != null && x.oppRank <= 50 },
+      home: { label: "Home", desc: "Campus home games", test: (x) => !x.g.neut && x.isHome },
+      away: { label: "Road", desc: "True road games", test: (x) => !x.g.neut && !x.isHome },
+      neut: { label: "Neutral", desc: "Neutral-site games", test: (x) => Boolean(x.g.neut) },
+    };
+    let activeResumeKey = null;
+    const resumePillsEl = $("#team-resume-pills");
+    const resumePanelEl = $("#resume-filter-panel");
+    const gamelogTbody = $("#team-gamelog-tbody");
+    const gamelogFilterSlot = $("#team-gamelog-filter-slot");
+
+    const renderGameLogRows = (rows) => {
+      if (!gamelogTbody) return;
+      gamelogTbody.innerHTML = rows
+        .map((x) => {
+          const { g, oppName, oppObj, oppRank, myScore, oppScore, won, myWp, miles, siteLabel } = x;
+          const gameLuck = myWp != null ? (won ? 1 : 0) - myWp : null;
+          return `<tr>
+            <td>${fmtDateShort(g.date)}</td>
+            <td>${siteLabel}${g.conf ? ' <span class="badge badge-neu">Conf</span>' : ""}</td>
+            <td>${oppObj ? teamLink(oppObj.team, oppObj.team_id, season, oppObj.logo) : esc(oppName)}</td>
+            <td class="num">${oppRank ? "#" + oppRank : "Non-D1"}</td>
+            <td><span class="badge ${won ? "badge-pos" : "badge-neg"}">${won ? "W" : "L"}</span> ${myScore}-${oppScore}${g.ot ? ` (${g.ot}OT)` : ""}</td>
+            <td>${wpBar(myWp)}</td>
+            <td class="num">${gameLuck != null ? fmtSigned(gameLuck, 2) : "—"}</td>
+            <td class="num">${x.tleg === "stay" ? '<span class="sub-rank">At site</span>' : (miles > 0 ? Math.round(miles).toLocaleString() : "—")}</td>
+            <td>${g.id ? `<a href="#game/${g.id}">${g.chart ? "Chart →" : "Game →"}</a>` : "—"}</td>
+          </tr>`;
+        })
+        .join("") || `<tr><td colspan="9" class="empty-state">No games match this resume filter.</td></tr>`;
+    };
+
+    const applyResumeFilter = (key) => {
+      activeResumeKey = key && RESUME_FILTERS[key] ? key : null;
+      if (resumePillsEl) {
+        resumePillsEl.querySelectorAll("[data-resume-filter]").forEach((btn) => {
+          const isAct = btn.dataset.resumeFilter === activeResumeKey;
+          btn.classList.toggle("active", isAct);
+          btn.setAttribute("aria-pressed", String(isAct));
+        });
+      }
+      if (!activeResumeKey) {
+        if (resumePanelEl) {
+          resumePanelEl.style.display = "none";
+          resumePanelEl.innerHTML = "";
+        }
+        if (gamelogFilterSlot) gamelogFilterSlot.innerHTML = "";
+        renderGameLogRows(enrichedGames);
+        return;
+      }
+      const def = RESUME_FILTERS[activeResumeKey];
+      const matched = enrichedGames.filter(def.test);
+      const wCnt = matched.filter((x) => x.won).length;
+      const lCnt = matched.length - wCnt;
+
+      if (resumePanelEl) {
+        resumePanelEl.style.display = "block";
+        resumePanelEl.innerHTML = `
+          <div class="resume-filter-panel">
+            <div class="resume-filter-head">
+              <div class="resume-filter-title">
+                <h4>${esc(def.label)} Games · ${wCnt}-${lCnt}</h4>
+                <span class="resume-filter-sub">${esc(def.desc)}</span>
+              </div>
+              <div class="resume-filter-actions">
+                ${matched.length ? `<button type="button" class="pill-btn" id="resume-jump-log">Jump to Schedule ↓</button>` : ""}
+                <button type="button" class="pill-btn" id="resume-clear-btn">Clear ×</button>
+              </div>
+            </div>
+            ${matched.length ? `
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Site</th>
+                      <th>Opponent</th>
+                      <th class="num">Opp Rk</th>
+                      <th>Quad</th>
+                      <th>Result</th>
+                      <th>Cume Win Prob</th>
+                      <th>Chart</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${matched.map((x) => {
+                      const { g, oppName, oppObj, oppRank, quad, myScore, oppScore, won, myWp, siteLabel } = x;
+                      return `<tr>
+                        <td>${fmtDateShort(g.date)}</td>
+                        <td>${siteLabel}${g.conf ? ' <span class="badge badge-neu">Conf</span>' : ""}</td>
+                        <td>${oppObj ? teamLink(oppObj.team, oppObj.team_id, season, oppObj.logo) : esc(oppName)}</td>
+                        <td class="num">${oppRank ? "#" + oppRank : "Non-D1"}</td>
+                        <td>${quad ? `<span class="quad-badge quad-badge-${quad}">Q${quad}</span>` : "—"}</td>
+                        <td><span class="badge ${won ? "badge-pos" : "badge-neg"}">${won ? "W" : "L"}</span> ${myScore}-${oppScore}${g.ot ? ` (${g.ot}OT)` : ""}</td>
+                        <td>${wpBar(myWp)}</td>
+                        <td>${g.id ? `<a href="#game/${g.id}">${g.chart ? "Chart →" : "Game →"}</a>` : "—"}</td>
+                      </tr>`;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="empty-state" style="padding:14px">No ${esc(def.label)} games played yet in ${season - 1}-${String(season).slice(-2)}.</div>`}
+          </div>
+        `;
+        const clr = $("#resume-clear-btn", resumePanelEl);
+        if (clr) clr.addEventListener("click", () => applyResumeFilter(null));
+        const jmp = $("#resume-jump-log", resumePanelEl);
+        if (jmp) {
+          jmp.addEventListener("click", () => {
+            const el = $("#team-gamelog-head");
+            if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+        }
+      }
+
+      if (gamelogFilterSlot) {
+        gamelogFilterSlot.innerHTML = `<span class="gamelog-filter-pill">Filtered: ${esc(def.label)} (${matched.length} of ${enrichedGames.length}) <button type="button" id="gamelog-clear-filter" aria-label="Show all games">Show all ×</button></span>`;
+        const gClr = $("#gamelog-clear-filter", gamelogFilterSlot);
+        if (gClr) gClr.addEventListener("click", () => applyResumeFilter(null));
+      }
+      renderGameLogRows(matched);
+    };
+
+    if (resumePillsEl) {
+      resumePillsEl.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-resume-filter]");
+        if (!btn) return;
+        const k = btn.dataset.resumeFilter;
+        applyResumeFilter(activeResumeKey === k ? null : k);
+      });
+    }
+    applyResumeFilter(null);
 
     // Searchable Team Switcher Dropdown
     if (window._teamSwitcherCleanup) {
