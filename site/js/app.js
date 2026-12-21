@@ -35,7 +35,7 @@
     charts: [],             // active Chart.js instances to clean up on navigation
     rankFilter: { search: "", conf: "", pill: "all", sortKey: "rank", sortDir: "asc", mobileFull: false },
     statsFilter: { search: "", conf: "", view: "all", sortKey: "off_eff", sortDir: "desc" },
-    playerFilter: { search: "", conf: "", yr: "", confOnly: false, draftOnly: false, sortKey: "rank", sortDir: "asc" },
+    playerFilter: { search: "", confs: [], yr: "", confOnly: false, draftOnly: false, sortKey: "rank", sortDir: "asc" },
     confSort: { sortKey: "rank", sortDir: "asc" },
     toolTab: "simulator",
     nearMe: (() => {
@@ -2599,7 +2599,14 @@
     }
 
     const confs = [...new Set([...allPlayers, ...confPlayers].map((p) => p.conf).filter(Boolean))].sort();
+    const validConfSet = new Set(confs);
+    state.playerFilter.confs = (state.playerFilter.confs || []).filter((c) => validConfSet.has(c));
     const showDraftCol = Boolean(!IS_WOMEN && draftData && draftData.draft_year && Number(season) === Number(draftData.draft_year));
+
+    if (window._plConfMsCleanup) {
+      window._plConfMsCleanup();
+      window._plConfMsCleanup = null;
+    }
 
     $("#app").innerHTML = `
       <div class="toolbar">
@@ -2615,13 +2622,26 @@
             <option value="JR" ${state.playerFilter.yr === "JR" ? "selected" : ""}>Juniors (JR)</option>
             <option value="SR" ${state.playerFilter.yr === "SR" ? "selected" : ""}>Seniors / Grad (SR)</option>
           </select>
-          <select id="pl-conf" class="select">
-            <option value="">All Conferences</option>
-            ${confs.map((c) => `<option value="${esc(c)}" ${state.playerFilter.conf === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
-          </select>
+          <div class="conf-ms" id="pl-conf-ms">
+            <button type="button" class="conf-ms-btn" id="pl-conf-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Filter by conferences">
+              <span class="conf-ms-btn-label" id="pl-conf-btn-label">All Conferences</span>
+              <span class="conf-ms-caret" aria-hidden="true">▾</span>
+            </button>
+            <div class="conf-ms-menu" id="pl-conf-menu" role="dialog" aria-label="Select conferences">
+              <div class="conf-ms-head">
+                <input id="pl-conf-search" class="conf-ms-search" type="search" placeholder="Filter conferences..." autocomplete="off" />
+                <div class="conf-ms-actions">
+                  <button type="button" class="conf-ms-action-btn" id="pl-conf-power">Power Confs</button>
+                  <button type="button" class="conf-ms-action-btn" id="pl-conf-clear">Clear</button>
+                </div>
+              </div>
+              <div class="conf-ms-list" id="pl-conf-list" role="listbox" aria-multiselectable="true"></div>
+            </div>
+          </div>
           <input id="pl-search" class="input" type="search" placeholder="Search player or team..." value="${esc(state.playerFilter.search)}" />
         </div>
       </div>
+      <div class="conf-ms-chips" id="pl-conf-chips"></div>
       ${
         showDraftCol
           ? `<div class="draft-legend-bar">
@@ -2647,9 +2667,81 @@
       </div>
     `;
 
+    const msWrap = $("#pl-conf-ms");
+    const msBtn = $("#pl-conf-btn");
+    const msBtnLabel = $("#pl-conf-btn-label");
+    const msSearch = $("#pl-conf-search");
+    const msList = $("#pl-conf-list");
+    const msChips = $("#pl-conf-chips");
+    let lastConfCounts = new Map();
+
+    function updateConfButtonAndChips() {
+      const sel = state.playerFilter.confs || [];
+      msBtn.classList.toggle("has-selection", sel.length > 0);
+      if (sel.length === 0) {
+        msBtnLabel.textContent = "All Conferences";
+        msBtn.title = "All Conferences";
+      } else if (sel.length === 1) {
+        msBtnLabel.textContent = sel[0];
+        msBtn.title = sel[0];
+      } else if (sel.length === 2) {
+        msBtnLabel.textContent = `${sel[0]}, ${sel[1]}`;
+        msBtn.title = sel.join(", ");
+      } else {
+        msBtnLabel.textContent = `${sel.length} Conferences`;
+        msBtn.title = sel.join(", ");
+      }
+      msChips.innerHTML = sel.length
+        ? `${sel
+            .map(
+              (c) => `<span class="conf-ms-chip">${esc(c)}<button type="button" class="conf-ms-chip-rm" data-rm-conf="${esc(c)}" aria-label="Remove ${esc(c)}">×</button></span>`
+            )
+            .join("")}<button type="button" class="conf-ms-chips-clear" id="pl-conf-chips-clear">Clear all</button>`
+        : "";
+    }
+
+    function drawConfList() {
+      const cq = (msSearch.value || "").trim().toLowerCase();
+      const selSet = new Set(state.playerFilter.confs || []);
+      const visible = confs.filter((c) => !cq || c.toLowerCase().includes(cq));
+      if (!visible.length) {
+        msList.innerHTML = `<div class="conf-ms-empty">No matching conferences.</div>`;
+        return;
+      }
+      const prevScroll = msList.scrollTop;
+      msList.innerHTML = visible
+        .map((c) => {
+          const checked = selSet.has(c);
+          const cnt = lastConfCounts.get(c) || 0;
+          return `<label class="conf-ms-item${checked ? " selected" : ""}" role="option" aria-selected="${checked}">
+            <span class="conf-ms-item-left">
+              <input type="checkbox" value="${esc(c)}" ${checked ? "checked" : ""} />
+              <span class="conf-ms-item-name">${esc(c)}</span>
+            </span>
+            <span class="conf-ms-count">${cnt}</span>
+          </label>`;
+        })
+        .join("");
+      msList.scrollTop = prevScroll;
+    }
+
+    function closeConfMenu() {
+      msWrap.classList.remove("open");
+      msBtn.setAttribute("aria-expanded", "false");
+    }
+
+    function openConfMenu() {
+      msWrap.classList.add("open");
+      msBtn.setAttribute("aria-expanded", "true");
+      msSearch.value = "";
+      drawConfList();
+      requestAnimationFrame(() => msSearch.focus());
+    }
+
     function draw() {
       const q = state.playerFilter.search.trim().toLowerCase();
-      const cf = state.playerFilter.conf;
+      const selConfs = state.playerFilter.confs || [];
+      const selConfSet = new Set(selConfs);
       const yf = state.playerFilter.yr;
       const confOnly = Boolean(state.playerFilter.confOnly);
       const draftOnly = showDraftCol && Boolean(state.playerFilter.draftOnly);
@@ -2681,18 +2773,29 @@
         }
       }
 
-      const list = pool.filter((p) => {
+      // Compute counts per conference respecting all other active filters
+      const preConfList = pool.filter((p) => {
         if (q && !p.name.toLowerCase().includes(q) && !p.team.toLowerCase().includes(q)) return false;
-        if (cf && p.conf !== cf) return false;
         if (yf && normYrCode(p.yr) !== yf) return false;
         if (draftOnly && !getPlayerDraftInfo(p, season, draftData, p.team_id)) return false;
         return true;
       });
+      lastConfCounts = new Map();
+      for (const p of preConfList) {
+        if (p.conf) lastConfCounts.set(p.conf, (lastConfCounts.get(p.conf) || 0) + 1);
+      }
+
+      updateConfButtonAndChips();
+      if (msWrap.classList.contains("open")) drawConfList();
+
+      const list = selConfSet.size
+        ? preConfList.filter((p) => selConfSet.has(p.conf))
+        : preConfList;
       const colSpan = showDraftCol ? 12 : 11;
       $("#players-tbody").innerHTML = list
         .map((p, idx) => {
           const yrCode = normYrCode(p.yr);
-          const rkDisplay = (yf || cf || q || draftOnly)
+          const rkDisplay = (yf || selConfSet.size || q || draftOnly)
             ? `${idx + 1}${p.rank ? ` <span class="sub-rank">(#${p.rank})</span>` : ""}`
             : `${p.rank || idx + 1}`;
           const teamIdParam = p.team_id || encodeURIComponent(p.team);
@@ -2720,8 +2823,78 @@
             : `No players found matching these filters.`
         }</td></tr>`;
     }
+
+    msBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (msWrap.classList.contains("open")) closeConfMenu();
+      else openConfMenu();
+    });
+    msSearch.addEventListener("input", () => drawConfList());
+    msSearch.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeConfMenu();
+        msBtn.focus();
+      }
+    });
+    msList.addEventListener("change", (e) => {
+      const cb = e.target;
+      if (!cb || cb.type !== "checkbox") return;
+      const val = cb.value;
+      const next = new Set(state.playerFilter.confs || []);
+      if (cb.checked) next.add(val);
+      else next.delete(val);
+      state.playerFilter.confs = confs.filter((c) => next.has(c));
+      draw();
+    });
+    $("#pl-conf-power").addEventListener("click", () => {
+      const availPower = confs.filter((c) => POWER_CONFS.has(c));
+      const cur = state.playerFilter.confs || [];
+      const isExactPower = cur.length === availPower.length && availPower.every((c) => cur.includes(c));
+      state.playerFilter.confs = isExactPower ? [] : availPower;
+      draw();
+    });
+    $("#pl-conf-clear").addEventListener("click", () => {
+      state.playerFilter.confs = [];
+      draw();
+    });
+    msChips.addEventListener("click", (e) => {
+      const rmBtn = e.target.closest("[data-rm-conf]");
+      if (rmBtn) {
+        const target = rmBtn.dataset.rmConf;
+        state.playerFilter.confs = (state.playerFilter.confs || []).filter((c) => c !== target);
+        draw();
+        return;
+      }
+      if (e.target.closest("#pl-conf-chips-clear")) {
+        state.playerFilter.confs = [];
+        draw();
+      }
+    });
+    const onDocClick = (e) => {
+      if (!document.body.contains(msWrap)) {
+        document.removeEventListener("click", onDocClick);
+        return;
+      }
+      if (!msWrap.contains(e.target)) closeConfMenu();
+    };
+    const onDocKey = (e) => {
+      if (!document.body.contains(msWrap)) {
+        document.removeEventListener("keydown", onDocKey);
+        return;
+      }
+      if (e.key === "Escape" && msWrap.classList.contains("open")) {
+        closeConfMenu();
+        msBtn.focus();
+      }
+    };
+    document.addEventListener("click", onDocClick);
+    document.addEventListener("keydown", onDocKey);
+    window._plConfMsCleanup = () => {
+      document.removeEventListener("click", onDocClick);
+      document.removeEventListener("keydown", onDocKey);
+    };
+
     $("#pl-search").addEventListener("input", (e) => { state.playerFilter.search = e.target.value; draw(); });
-    $("#pl-conf").addEventListener("change", (e) => { state.playerFilter.conf = e.target.value; draw(); });
     $("#pl-yr").addEventListener("change", (e) => { state.playerFilter.yr = e.target.value; draw(); });
     $("#pl-conf-only-btn").addEventListener("click", () => {
       state.playerFilter.confOnly = !state.playerFilter.confOnly;
@@ -6039,7 +6212,7 @@
   };
   window._filterPlayersForTeam = (teamName) => {
     state.playerFilter.search = teamName || "";
-    state.playerFilter.conf = "";
+    state.playerFilter.confs = [];
     state.playerFilter.yr = "";
     state.playerFilter.confOnly = false;
     state.playerFilter.draftOnly = false;
